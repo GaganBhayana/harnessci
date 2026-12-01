@@ -19,7 +19,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Acceptance: tests for valid, missing and malformed frontmatter.
 
 ### HC-003 Skill lint rules
-- Status: review (PR #3)
+- Status: done (PR #3)
 - Size: M
 - Depends on: HC-002
 - Goal: `src/lint/skills.ts`: description says when to use the skill; no vague descriptions ("helps with stuff"); trigger overlap between skills in the same repo (word-overlap score above a threshold); body references files that exist.
