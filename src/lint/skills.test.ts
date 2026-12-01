@@ -98,6 +98,8 @@ test('description-vague: flags filler phrases and descriptions with too few spec
   assert.match(vagueReason('Formats code. Use when asked.') ?? '', /has 2 specific words/);
   assert.equal(vagueReason('Fills and flattens PDF forms. Use when the user asks to fill one in.'), undefined);
   assert.equal(vagueReason('Lists things to check before a release, such as changelog and version bump.'), undefined);
+  assert.equal(vagueReason('Creates and handles tasks in Linear and Jira: titles, assignees, due dates. Use when asked.'), undefined);
+  assert.match(vagueReason('Helps with tasks.') ?? '', /has 0 specific words/);
 });
 
 test('trigger-overlap: reports near-duplicate descriptions once, with the shared words', () => {
@@ -192,6 +194,22 @@ test('lintSkills normalises the file list', () => {
   const input = [skill('skills/s/SKILL.md', 'Fills PDF forms. Use when the user asks to fill a PDF form.', '[g](guide.md)')];
   assert.deepEqual(lintSkills(input, { files: ['./skills/s/guide.md'] }), []);
   assert.deepEqual(lintSkills(input, { files: ['skills\\s\\guide.md'] }), []);
+});
+
+test('missing-reference: a folder exists when any file is inside it, at any depth', () => {
+  const files = new Set(['skills/s/SKILL.md', 'skills/s/assets/img/logo.png']);
+  const body = '[a](assets) [b](assets/img/) [c](assets/im) `assets/img` `assets/none/x.png`';
+  const findings = findMissingReferences(skill('skills/s/SKILL.md', 'x', body), files);
+  assert.deepEqual(findings.map((finding) => finding.message.match(/"([^"]+)"/)?.[1]), ['assets/none/x.png', 'assets/im']);
+});
+
+test('missing-reference stays fast with many references in a large repository', () => {
+  const files = new Set(Array.from({ length: 100_000 }, (_, i) => `src/pkg${i}/file${i}.ts`));
+  const body = Array.from({ length: 3_000 }, (_, i) => `See \`lib${i}/x.ts\` and [a](missing${i}.md)`).join('\n');
+  const started = performance.now();
+  const findings = findMissingReferences(skill('skills/a/SKILL.md', 'x', body), files);
+  assert.equal(findings.length, 3_000);
+  assert.ok(performance.now() - started < 1000, `took ${Math.round(performance.now() - started)} ms`);
 });
 
 test('scans stay linear on hostile bodies', () => {

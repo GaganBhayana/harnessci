@@ -14,7 +14,8 @@
  *   the repository.
  *
  * All rules are pure: the caller passes the parsed skills and the repository's file list. Inputs
- * are untrusted repository text, so every scan is linear in the input length.
+ * are untrusted repository text, so every scan is linear in the input length: the repository's
+ * folders are indexed once per file list, and only `trigger-overlap` compares skills pairwise.
  */
 
 import { normalizePath } from '../config/detect.ts';
@@ -131,7 +132,7 @@ export function saysWhenToUse(description: string): boolean {
 const VAGUE_PHRASES: readonly RegExp[] = [
   /\bstuff\b/,
   /\b(?:various|misc|miscellaneous|random|other|some|many|several|different|general) (?:things|tasks|stuff|purposes|requests)\b/,
-  /\b(?:helps?|assists?|deals?|handles?|does|do) (?:with )?(?:things|tasks|everything|anything|it all)\b/,
+  /\b(?:helps?|assists?|deals?|handles?|does|do) (?:with )?(?:things|everything|anything|it all)\b/,
   /\ball (?:kinds|sorts|types) of\b/,
   /\bgeneral[- ]purpose\b/,
 ];
@@ -193,6 +194,7 @@ const SKILL_FOLDERS = new Set(['scripts', 'references', 'reference', 'assets', '
  *   folder that exists next to SKILL.md. Other code spans are usually commands or identifiers.
  *
  * Fenced code blocks are skipped. A target naming a folder exists when any file is inside it.
+ * `files` is indexed on first use and the index is reused, so pass a new set if the list changes.
  */
 export function findMissingReferences(input: SkillLintInput, files: ReadonlySet<string>): SkillLintFinding[] {
   const skillDir = parentOf(normalizePath(input.path));
@@ -305,11 +307,30 @@ function resolve(target: string, base: string): string | undefined {
   return parts.join('/');
 }
 
+/** Folders of each file list, built once per list so {@link exists} is a set lookup. */
+const foldersOf = new WeakMap<ReadonlySet<string>, ReadonlySet<string>>();
+
+function folders(files: ReadonlySet<string>): ReadonlySet<string> {
+  let found = foldersOf.get(files);
+  if (found === undefined) {
+    const built = new Set<string>();
+    for (const file of files) {
+      // Walk up from the deepest folder; stop at one already seen, since its ancestors are too.
+      for (let slash = file.lastIndexOf('/'); slash > 0; slash = file.lastIndexOf('/', slash - 1)) {
+        const folder = file.slice(0, slash);
+        if (built.has(folder)) break;
+        built.add(folder);
+      }
+    }
+    found = built;
+    foldersOf.set(files, found);
+  }
+  return found;
+}
+
+/** True when `path` is a file in `files` or a folder holding one. */
 function exists(path: string, files: ReadonlySet<string>): boolean {
-  if (path === '' || files.has(path)) return true;
-  const prefix = `${path}/`;
-  for (const file of files) if (file.startsWith(prefix)) return true;
-  return false;
+  return path === '' || files.has(path) || folders(files).has(path);
 }
 
 function parentOf(path: string): string {
