@@ -1,0 +1,16 @@
+---
+# A full task with every field set.
+id: fix-date-parsing
+title: Parse ISO dates with offsets
+prompt: |
+  `parseDate("2026-01-02T03:04:05+05:30")` returns the wrong hour.
+  Fix it without changing the public API.
+repoRef: 3f2c1e9
+setup: npm ci
+check:
+  command: npm test -- --test-name-pattern=parseDate
+  expectExit: 0
+timeoutSec: 900
+tags:
+  - dates
+  - smoke

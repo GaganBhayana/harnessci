@@ -26,7 +26,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Acceptance: tests per rule with good and bad fixtures.
 
 ### HC-004 Task model and YAML loader
-- Status: todo
+- Status: done (PR #4)
 - Size: S
 - Depends on: none
 - Goal: `src/tasks/model.ts` `Task {id, title, prompt, repoRef, setup?, check: {command, expectExit}, timeoutSec, tags}` and a loader for `harness/tasks/*.yml` using a minimal YAML subset.

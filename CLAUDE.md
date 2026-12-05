@@ -18,8 +18,9 @@ If the npm registry is unreachable (offline agent sessions), use the global tool
 
 ```sh
 mkdir -p node_modules/@types
-[ -e node_modules/@types/node ] || ln -s "$(npm root -g 2>/dev/null)/@types/node" node_modules/@types/node 2>/dev/null \
-  || ln -s /opt/npm-tools/node_modules/@types/node node_modules/@types/node
+for d in "$(npm root -g 2>/dev/null)/@types/node" /opt/npm-tools/node_modules/@types/node; do
+  [ -e node_modules/@types/node ] || { [ -e "$d" ] && ln -s "$d" node_modules/@types/node; }
+done
 tsc -p tsconfig.json && node --test "src/**/*.test.ts"
 ```
 
