@@ -58,6 +58,17 @@ test('loads a full task file with every field', () => {
   });
 });
 
+test('the README example is a valid task', () => {
+  const readme = readFileSync(join(import.meta.dirname, '../../README.md'), 'utf8');
+  const example = /^## Task files$[\s\S]*?^```yaml\n([\s\S]*?)^```$/m.exec(readme)?.[1];
+  assert.ok(example !== undefined, 'README has no yaml block under "## Task files"');
+  const result = parseTask(example, 'harness/tasks/fix-date-parsing.yml');
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.equal(result.value.id, 'fix-date-parsing');
+  assert.equal(result.value.timeoutSec, 900);
+  assert.deepEqual(result.value.tags, ['smoke']);
+});
+
 test('fills defaults for expectExit, timeoutSec and tags, and leaves setup out', () => {
   const result = parseTask(MINIMAL, 'harness/tasks/t1.yml');
   assert.ok(result.ok, JSON.stringify(result));
