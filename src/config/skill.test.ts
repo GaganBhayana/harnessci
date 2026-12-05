@@ -7,6 +7,7 @@ import {
   MAX_DESCRIPTION_LENGTH,
   MAX_SKILL_FILE_LENGTH,
   parseSkillFile,
+  parseYamlSubset,
   validateSkillFrontmatter,
 } from './skill.ts';
 import type { SkillIssueCode } from './skill.ts';
@@ -212,4 +213,17 @@ test('reports name and description problems together', () => {
 
 test('rejects oversized input before parsing', () => {
   assert.deepEqual(issueCodes('---\n' + 'x'.repeat(MAX_SKILL_FILE_LENGTH)), ['too-large']);
+});
+
+test('parseYamlSubset returns key lines, and a nested block re-parses with the right lines', () => {
+  const text = 'a: 1\r\n# note\r\nnested:\r\n\r\n  b: two\r\n  b: again\r\n';
+  const top = parseYamlSubset(text, 10);
+  assert.deepEqual(top.issues, []);
+  assert.deepEqual({ ...top.keyLines }, { a: 10, nested: 12 });
+  const nested = top.values['nested'];
+  assert.ok(typeof nested === 'object' && 'raw' in nested);
+  const inner = parseYamlSubset(nested.raw, (top.keyLines['nested'] ?? 0) + 1);
+  assert.deepEqual({ ...inner.values }, { b: 'two' });
+  assert.deepEqual({ ...inner.keyLines }, { b: 14 });
+  assert.deepEqual(inner.issues.map((issue) => [issue.code, issue.line]), [['duplicate-key', 15]]);
 });

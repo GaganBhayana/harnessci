@@ -158,13 +158,35 @@ function validateDescription(value: FrontmatterValue | undefined): SkillIssue[] 
   return [];
 }
 
+/** Result of {@link parseYamlSubset}. */
+export interface YamlSubsetResult {
+  /** Top-level keys in file order. The object has no prototype, so any key name is safe. */
+  readonly values: Readonly<Record<string, FrontmatterValue>>;
+  /** 1-based line number of each key in `values`. The object has no prototype. */
+  readonly keyLines: Readonly<Record<string, number>>;
+  /** `malformed-line` and `duplicate-key` issues; `values` holds whatever did parse. */
+  readonly issues: readonly SkillIssue[];
+}
+
+/**
+ * Parses a whole document in the YAML subset described at the top of this module, as used by
+ * SKILL.md frontmatter. A nested block comes back as `{ raw }`; to read it as a map, call this
+ * again on `raw` with `firstLine` set to the line after its key, so line numbers stay right.
+ * @param firstLine 1-based line number of the first line of `text`.
+ */
+export function parseYamlSubset(text: string, firstLine = 1): YamlSubsetResult {
+  return parseFrontmatter(text.replace(/\r\n?/g, '\n').split('\n'), firstLine);
+}
+
 interface ParsedFrontmatter {
   readonly values: Record<string, FrontmatterValue>;
+  readonly keyLines: Record<string, number>;
   readonly issues: SkillIssue[];
 }
 
 function parseFrontmatter(lines: readonly string[], firstLine: number): ParsedFrontmatter {
   const values: Record<string, FrontmatterValue> = Object.create(null);
+  const keyLines: Record<string, number> = Object.create(null);
   const issues: SkillIssue[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -188,9 +210,10 @@ function parseFrontmatter(lines: readonly string[], firstLine: number): ParsedFr
       issues.push({ code: 'duplicate-key', message: `"${key}" appears more than once`, line: lineNo });
     } else {
       values[key] = value;
+      keyLines[key] = lineNo;
     }
   }
-  return { values, issues };
+  return { values, keyLines, issues };
 }
 
 /**
