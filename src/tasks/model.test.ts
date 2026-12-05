@@ -222,6 +222,12 @@ test('reads a one-line field written as a block scalar, and says when it spans l
   assert.deepEqual(repoRef.map((issue) => issue.message), ['"repoRef" must be one line']);
 });
 
+test('reads a tags list with comment lines between items', () => {
+  const result = parseTask(withLine('tags', 'tags:\n  # suites\n  - smoke\n  # areas\n  - dates'), 'harness/tasks/t.yml');
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.deepEqual(result.value.tags, ['smoke', 'dates']);
+});
+
 test('rejects a file over the size limit without parsing it', () => {
   const issues = issuesOf(MINIMAL + '#'.repeat(MAX_TASK_FILE_LENGTH));
   assert.deepEqual(issues.map((issue) => issue.code), ['too-large']);

@@ -227,3 +227,11 @@ test('parseYamlSubset returns key lines, and a nested block re-parses with the r
   assert.deepEqual({ ...inner.keyLines }, { b: 14 });
   assert.deepEqual(inner.issues.map((issue) => [issue.code, issue.line]), [['duplicate-key', 15]]);
 });
+
+test('parseYamlSubset skips comment lines in a list, and reads a block of only comments as empty', () => {
+  const text = 'tools:\n  # read-only first\n  - Read\n\n  # then edits\n  - Edit # inline\nnone:\n  # nothing yet\n';
+  const result = parseYamlSubset(text);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.values['tools'], ['Read', 'Edit']);
+  assert.equal(result.values['none'], '');
+});

@@ -10,7 +10,8 @@
  *   scalar cannot contain `: ` or end with `:`, so such a value must be quoted);
  * - `|` and `>` block scalars, with an optional `-` or `+` chomping indicator (an indentation
  *   indicator is accepted but the block is always dedented by its smallest indent);
- * - a list of scalars (`- item` lines indented under a key with an empty value);
+ * - a list of scalars (`- item` lines indented under a key with an empty value; comment lines
+ *   between items are skipped);
  * - any other indented block under a key with an empty value (for example a `metadata:` map) is
  *   kept as its dedented source text;
  * - blank lines and `#` comment lines.
@@ -239,11 +240,12 @@ function parseValue(rest: string, block: readonly string[]): FrontmatterValue | 
     return { error: 'a value on the key line cannot be followed by indented lines' };
   }
   const content = dedent(block);
-  if (content.length === 0) return '';
-  if (content.every((line) => line === '' || /^- /.test(line) || line === '-')) {
+  // Blank and comment lines say nothing about the block's shape, so a commented list is still a list.
+  const meaningful = content.filter((line) => line !== '' && !line.startsWith('#'));
+  if (meaningful.length === 0) return '';
+  if (meaningful.every((line) => /^- /.test(line) || line === '-')) {
     const items: string[] = [];
-    for (const line of content) {
-      if (line === '') continue;
+    for (const line of meaningful) {
       const item = scalar(line.slice(1).trim());
       if (typeof item !== 'string') return item;
       items.push(item);
