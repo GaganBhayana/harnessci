@@ -122,12 +122,18 @@ const ID_FORMAT = /^[a-z0-9]+(?:[-_.][a-z0-9]+)*$/;
 const REF_CHARS = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 const MAX_REF_LENGTH = 255;
 const DIGITS = /^[0-9]{1,9}$/;
-/** Controls, line and paragraph separators and invisible format characters: never in one-line fields. */
-const NOT_SINGLE_LINE = /[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u;
-/** As above, but tabs and newlines are fine in a multi-line command. */
-const NOT_COMMAND = /(?![\t\n])[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u;
-/** Controls other than tab and newline, bidi overrides and isolates, and tag characters. */
-const NOT_PROMPT = /(?![\t\n])\p{Cc}|[\u202A-\u202E\u2066-\u2069]|[\u{E0000}-\u{E007F}]/u;
+/**
+ * Characters a text field may not hold, by kind of field:
+ * - `line`: controls, line and paragraph separators and invisible format characters;
+ * - `command`: as `line`, but tabs and newlines are fine in a multi-line command;
+ * - `prompt`: controls other than tab and newline, bidi overrides and isolates, and tag characters.
+ */
+const FORBIDDEN = {
+  line: /[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u,
+  command: /(?![\t\n])[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u,
+  prompt: /(?![\t\n])\p{Cc}|[\u202A-\u202E\u2066-\u2069]|[\u{E0000}-\u{E007F}]/u,
+} as const;
+type TextKind = keyof typeof FORBIDDEN;
 
 /** True for a path in {@link TASKS_DIR} (not a subfolder) ending in `.yml` or `.yaml`, other than a dotfile. */
 export function isTaskFile(path: string): boolean {
@@ -192,17 +198,17 @@ function parseTaskWithLines(text: string, path: string): ParsedTask {
   for (const key of Object.keys(yaml.values)) {
     if (!TOP_KEYS.has(key)) fields.issue('unknown-key', key, `unknown key "${key}"; expected one of ${[...TOP_KEYS].join(', ')}`);
   }
-  const id = fields.text('id', NOT_SINGLE_LINE, MAX_ID_LENGTH, true);
+  const id = fields.text('id', 'line', MAX_ID_LENGTH, true);
   if (id !== undefined && !ID_FORMAT.test(id)) {
     fields.issue('invalid-field', 'id', '"id" must be lowercase letters and digits, separated by single "-", "_" or "."');
   }
-  const title = fields.text('title', NOT_SINGLE_LINE, MAX_TITLE_LENGTH, true);
-  const prompt = fields.text('prompt', NOT_PROMPT, MAX_PROMPT_LENGTH, true);
-  const repoRef = fields.text('repoRef', NOT_SINGLE_LINE, MAX_REF_LENGTH, true);
+  const title = fields.text('title', 'line', MAX_TITLE_LENGTH, true);
+  const prompt = fields.text('prompt', 'prompt', MAX_PROMPT_LENGTH, true);
+  const repoRef = fields.text('repoRef', 'line', MAX_REF_LENGTH, true);
   if (repoRef !== undefined && !isSafeRef(repoRef)) {
     fields.issue('invalid-field', 'repoRef', '"repoRef" must be a commit, tag or branch name: letters, digits, ".", "_", "-" and "/", starting with a letter or digit');
   }
-  const setup = fields.text('setup', NOT_COMMAND, MAX_COMMAND_LENGTH, false);
+  const setup = fields.text('setup', 'command', MAX_COMMAND_LENGTH, false);
   const check = parseCheck(fields);
   const timeoutSec = fields.integer('timeoutSec', 1, MAX_TIMEOUT_SEC) ?? DEFAULT_TIMEOUT_SEC;
   const tags = parseTags(fields);
@@ -233,7 +239,7 @@ function parseCheck(top: Fields): TaskCheck | undefined {
   for (const key of Object.keys(yaml.values)) {
     if (!CHECK_KEYS.has(key)) fields.issue('unknown-key', key, `unknown key "check.${key}"; expected command or expectExit`);
   }
-  const command = fields.text('command', NOT_COMMAND, MAX_COMMAND_LENGTH, true);
+  const command = fields.text('command', 'command', MAX_COMMAND_LENGTH, true);
   const expectExit = fields.integer('expectExit', 0, 255) ?? 0;
   top.issues.push(...fields.issues);
   return command === undefined || fields.issues.length > 0 ? undefined : { command, expectExit };
@@ -298,18 +304,23 @@ class Fields {
     this.issues.push({ code, path: this.path, message, ...(line === undefined ? {} : { line }) });
   }
 
-  /** A string field that is not blank, has no `forbidden` character and fits in `max`. */
-  text(key: string, forbidden: RegExp, max: number, required: boolean): string | undefined {
-    const value = this.values[key];
+  /**
+   * A string field that is not blank, has no character forbidden for its `kind` and fits in `max`.
+   * A `line` field written as a block scalar (`title: >`) loses its final line breaks.
+   */
+  text(key: string, kind: TextKind, max: number, required: boolean): string | undefined {
+    const raw = this.values[key];
     const name = `"${this.#prefix}${key}"`;
-    if (value === undefined) {
+    if (raw === undefined) {
       if (required) this.issue('missing-field', key, `task has no ${name}`);
       return undefined;
     }
-    if (typeof value !== 'string') return this.#invalid(key, `${name} must be a single value, not a list or map`);
+    if (typeof raw !== 'string') return this.#invalid(key, `${name} must be a single value, not a list or map`);
+    const value = kind === 'line' ? raw.replace(/\n+$/, '') : raw;
     if (value.trim() === '') return this.#invalid(key, `${name} is empty`);
     if (value.length > max) return this.#invalid(key, `${name} is ${value.length} characters; the limit is ${max}`);
-    const bad = forbidden.exec(value);
+    if (kind === 'line' && value.includes('\n')) return this.#invalid(key, `${name} must be one line`);
+    const bad = FORBIDDEN[kind].exec(value);
     if (bad !== null) {
       const code = bad[0].codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0');
       return this.#invalid(key, `${name} contains the control or invisible character U+${code}`);

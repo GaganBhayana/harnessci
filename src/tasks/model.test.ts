@@ -210,6 +210,18 @@ test('accepts edge values at the limits', () => {
   assert.ok(exits.ok && exits.value.check.expectExit === 255);
 });
 
+test('reads a one-line field written as a block scalar, and says when it spans lines', () => {
+  for (const line of ['title: >\n  A long title', 'title: |\n  A long title', 'title: |+\n  A long title\n']) {
+    const result = parseTask(withLine('title', line), 'harness/tasks/t.yml');
+    assert.ok(result.ok, `${line}: ${JSON.stringify(result)}`);
+    assert.equal(result.value.title, 'A long title');
+  }
+  const twoLines = issuesOf(withLine('title', 'title: |\n  two\n  lines'));
+  assert.deepEqual(twoLines.map((issue) => [issue.code, issue.line, issue.message]), [['invalid-field', 1, '"title" must be one line']]);
+  const repoRef = issuesOf(withLine('repoRef', 'repoRef: |\n  main\n  topic'));
+  assert.deepEqual(repoRef.map((issue) => issue.message), ['"repoRef" must be one line']);
+});
+
 test('rejects a file over the size limit without parsing it', () => {
   const issues = issuesOf(MINIMAL + '#'.repeat(MAX_TASK_FILE_LENGTH));
   assert.deepEqual(issues.map((issue) => issue.code), ['too-large']);
