@@ -1,0 +1,6 @@
+id: add-changelog-entry
+title: Add a changelog entry for 1.2.0
+prompt: Add a CHANGELOG.md entry for version 1.2.0 listing the merged PRs.
+repoRef: release/1.2
+check:
+  command: grep -q "## 1.2.0" CHANGELOG.md

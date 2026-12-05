@@ -1,0 +1,11 @@
+id: Broken Task
+title: Has several problems
+prompt: |
+  Do something.
+repoRef: -c core.pager=evil
+timeout: 30
+check:
+  command: npm test
+  expectExit: 256
+  retries: 2
+tags: smoke
