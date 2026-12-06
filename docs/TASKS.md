@@ -74,10 +74,41 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Goal: `src/cache/key.ts` stable hashes of (task, config files content, harness version, model) with canonical JSON.
 - Acceptance: tests that key order and whitespace don't change hashes but content does.
 
-## M1 Runner (outline, detailed by the weekly planning session)
+## M1 Runner (target Aug 2027)
 
-- HC-011 Git worktree manager on forge-core sandbox runner.
-- HC-012 Claude Code headless adapter.
-- HC-013 Task miner over GitHub PR history.
-- HC-014 Cache store.
-- HC-015 CLI `harnessci run`.
+Tasks that need forge-core list it as an external dependency: they wait until forge-core v0.1.0 is tagged and this repo depends on it.
+
+### HC-011 Git worktree manager on the forge-core sandbox runner
+- Status: todo
+- Size: M
+- Depends on: HC-005; external: forge-core v0.1.0 tag
+- Goal: `src/runner/worktree.ts` creates a throwaway worktree per run from a local clone at a given commit (`git worktree add --detach`), applies the task's start-state patch and the config under test (base or PR files copied in), and always removes the worktree afterwards, even when the run fails or times out. Every git call goes through forge-core's `Runner` with argument arrays (no shell), an empty environment plus an allowlist, and a timeout.
+- Acceptance: tests against a temp repo created in the test: create, apply patch, swap config, cleanup after success, failure and timeout, and a refs value starting with `-` rejected.
+
+### HC-012 Claude Code headless adapter
+- Status: todo
+- Size: M
+- Depends on: HC-006, HC-011
+- Goal: `src/adapters/types.ts` defines a `HarnessAdapter` (`name`, `version()`, `run(task, worktree, limits)` returning a transcript and exit status). `src/adapters/claude-code.ts` runs `claude -p` with stream-JSON output, a max-turns and budget limit, a fixed tool allowlist and no secrets in the environment beyond the model key, then parses the transcript with HC-006 and runs the task's check command.
+- Acceptance: tests with a fake `claude` executable script that prints a recorded stream-JSON transcript: pass, check failure, timeout, a malformed transcript and that the model key is the only secret passed.
+
+### HC-013 Task miner over GitHub PR history
+- Status: todo
+- Size: M
+- Depends on: HC-004, HC-005; external: forge-core v0.1.0 tag
+- Goal: `src/tasks/mine.ts` lists merged PRs through forge-core's GitHub client, keeps ones that change both tests and source (HC-005), and writes candidate tasks (goal from the PR title, body and linked issue as untrusted text, start state, check command from a per-repo config) as YAML for a human to review; it never runs anything itself.
+- Acceptance: tests with forge-core's fake HTTP client and diff fixtures: a qualifying PR, test-only and source-only PRs skipped, a PR body with hostile text kept as plain data, and stable task ids across re-runs.
+
+### HC-014 Cache store
+- Status: todo
+- Size: S
+- Depends on: HC-010
+- Goal: `src/cache/store.ts`: a `ResultCache` interface with a file implementation under `.harnessci/cache/` keyed by HC-010 hashes (one JSON file per run, written atomically through a temp file and rename) and an in-memory one for tests; corrupt or unreadable entries are treated as misses and reported.
+- Acceptance: tests for hit, miss, a corrupt entry, concurrent writes of the same key and that a key can't name a path outside the cache folder.
+
+### HC-015 CLI `harnessci run`
+- Status: todo
+- Size: M
+- Depends on: HC-009, HC-012, HC-014
+- Goal: `src/cli.ts` with `harnessci run --base <ref> --head <ref> [--tasks <glob>] [--repeats n] [--budget-usd x] [--smoke]` that detects config changes, picks tasks (smoke mode: 3 tasks, 1 repeat), runs base and head configs through the adapter with the cache, and prints the HC-009 report; exits non-zero only on a significant regression. Arguments parsed with `node:util` `parseArgs`.
+- Acceptance: tests with a fake adapter for no config change (exits early), a cached run, a regression (exit 1), budget exhausted (partial report, clear message) and invalid arguments.
