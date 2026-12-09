@@ -5,3 +5,5 @@ export * from './config/detect.ts';
 export * from './config/skill.ts';
 export * from './lint/skills.ts';
 export * from './tasks/model.ts';
+export * from './tasks/diff.ts';
+export * from './tasks/split.ts';
