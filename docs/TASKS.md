@@ -33,7 +33,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Acceptance: tests for loading and validation errors.
 
 ### HC-005 Diff splitter for task mining
-- Status: review (PR #6)
+- Status: done (PR #6)
 - Size: M
 - Depends on: HC-004
 - Goal: `src/tasks/split.ts` splits a unified diff into test-file and source-file halves by path rules; produces the "start state" patch (revert source half) and the "check" (test half). Rejects PRs with no tests or with only tests.
