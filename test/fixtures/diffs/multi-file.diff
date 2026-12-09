@@ -1,0 +1,80 @@
+diff --git a/lib/run.sh b/lib/run.sh
+old mode 100644
+new mode 100755
+diff --git a/src/added.ts b/src/added.ts
+new file mode 100644
+index 0000000..ae0e780
+--- /dev/null
++++ b/src/added.ts
+@@ -0,0 +1 @@
++new source
+diff --git "a/src/caf\303\251.ts" "b/src/caf\303\251.ts"
+index 572eb43..c501dbf 100644
+--- "a/src/caf\303\251.ts"
++++ "b/src/caf\303\251.ts"
+@@ -1 +1 @@
+-café
++café crème
+diff --git a/src/math.ts b/src/math.ts
+index 72ab60e..3a5630f 100644
+--- a/src/math.ts
++++ b/src/math.ts
+@@ -1,2 +1,3 @@
+ export const a = 1;
+-export const b = 2;
++export const b = 3;
++export const c = 4;
+diff --git a/src/my dir/sp ace.ts b/src/my dir/sp ace.ts
+index 2fa992c..fe5841d 100644
+--- a/src/my dir/sp ace.ts	
++++ b/src/my dir/sp ace.ts	
+@@ -1 +1,2 @@
+ keep
++more
+diff --git a/src/nonl.ts b/src/nonl.ts
+index 20cbb4d..0ba6e66 100644
+--- a/src/nonl.ts
++++ b/src/nonl.ts
+@@ -1 +1 @@
+-no newline
+\ No newline at end of file
++no newline changed
+\ No newline at end of file
+diff --git a/src/util/old.ts b/src/util/new.ts
+similarity index 90%
+rename from src/util/old.ts
+rename to src/util/new.ts
+index 4083766..61af8c0 100644
+--- a/src/util/old.ts
++++ b/src/util/new.ts
+@@ -2,7 +2,7 @@ line1
+ line2
+ line3
+ line4
+-line5
++LINE5
+ line6
+ line7
+ line8
+diff --git a/test/unit/helper.ts b/test/helpers/helper.ts
+similarity index 100%
+rename from test/unit/helper.ts
+rename to test/helpers/helper.ts
+diff --git a/test/unit/gone.test.ts b/test/unit/gone.test.ts
+deleted file mode 100644
+index ee98dd9..0000000
+--- a/test/unit/gone.test.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-test(old)
+diff --git a/test/unit/math.test.ts b/test/unit/math.test.ts
+index 63f8fa9..d91171b 100644
+--- a/test/unit/math.test.ts
++++ b/test/unit/math.test.ts
+@@ -1 +1,2 @@
+ test(1)
++test(2)
+diff --git a/test/unit/snap.png b/test/unit/snap.png
+new file mode 100644
+index 0000000..bdde376
+Binary files /dev/null and b/test/unit/snap.png differ

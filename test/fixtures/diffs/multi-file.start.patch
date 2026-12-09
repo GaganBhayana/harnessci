@@ -1,0 +1,58 @@
+diff --git a/lib/run.sh b/lib/run.sh
+old mode 100755
+new mode 100644
+diff --git a/src/added.ts b/src/added.ts
+deleted file mode 100644
+index ae0e780..0000000
+--- a/src/added.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-new source
+diff --git "a/src/caf\303\251.ts" "b/src/caf\303\251.ts"
+index c501dbf..572eb43 100644
+--- "a/src/caf\303\251.ts"
++++ "b/src/caf\303\251.ts"
+@@ -1 +1 @@
+-café crème
++café
+diff --git a/src/math.ts b/src/math.ts
+index 3a5630f..72ab60e 100644
+--- a/src/math.ts
++++ b/src/math.ts
+@@ -1,3 +1,2 @@
+ export const a = 1;
+-export const b = 3;
+-export const c = 4;
++export const b = 2;
+diff --git a/src/my dir/sp ace.ts b/src/my dir/sp ace.ts
+index fe5841d..2fa992c 100644
+--- a/src/my dir/sp ace.ts	
++++ b/src/my dir/sp ace.ts	
+@@ -1,2 +1 @@
+ keep
+-more
+diff --git a/src/nonl.ts b/src/nonl.ts
+index 0ba6e66..20cbb4d 100644
+--- a/src/nonl.ts
++++ b/src/nonl.ts
+@@ -1 +1 @@
+-no newline changed
+\ No newline at end of file
++no newline
+\ No newline at end of file
+diff --git a/src/util/new.ts b/src/util/old.ts
+similarity index 90%
+rename from src/util/new.ts
+rename to src/util/old.ts
+index 61af8c0..4083766 100644
+--- a/src/util/new.ts
++++ b/src/util/old.ts
+@@ -2,7 +2,7 @@ line1
+ line2
+ line3
+ line4
+-LINE5
++line5
+ line6
+ line7
+ line8
