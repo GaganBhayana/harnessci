@@ -1,0 +1,22 @@
+diff --git a/src/link b/src/link
+deleted file mode 100644
+index c6817f7..0000000
+--- a/src/link
++++ /dev/null
+@@ -1 +0,0 @@
+-plain file
+diff --git a/src/link b/src/link
+new file mode 120000
+index 0000000..1c6734d
+--- /dev/null
++++ b/src/link
+@@ -0,0 +1 @@
++target.ts
+\ No newline at end of file
+diff --git a/test/a.test.ts b/test/a.test.ts
+index 7898192..422c2b7 100644
+--- a/test/a.test.ts
++++ b/test/a.test.ts
+@@ -1 +1,2 @@
+ a
++b

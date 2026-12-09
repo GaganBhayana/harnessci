@@ -1,0 +1,12 @@
+diff --git a/lib/blob.bin b/lib/blob.bin
+new file mode 100644
+index 0000000..8352675
+Binary files /dev/null and b/lib/blob.bin differ
+diff --git a/test/unit/math.test.ts b/test/unit/math.test.ts
+index c1b0730..73d7c33 100644
+--- a/test/unit/math.test.ts
++++ b/test/unit/math.test.ts
+@@ -1 +1 @@
+-x
+\ No newline at end of file
++xtest(3)

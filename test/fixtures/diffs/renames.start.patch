@@ -1,0 +1,18 @@
+diff --git "a/src/caf\303\251.ts" "b/src/caf\303\251.ts"
+new file mode 100644
+index 0000000..c501dbf
+--- /dev/null
++++ "b/src/caf\303\251.ts"
+@@ -0,0 +1 @@
++café crème
+diff --git a/src/my dir/moved file.ts b/src/my dir/sp ace.ts
+similarity index 62%
+rename from src/my dir/moved file.ts
+rename to src/my dir/sp ace.ts
+index 11cc7d8..fe5841d 100644
+--- a/src/my dir/moved file.ts	
++++ b/src/my dir/sp ace.ts	
+@@ -1,3 +1,2 @@
+ keep
+ more
+-extra

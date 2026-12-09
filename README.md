@@ -27,6 +27,15 @@ tags:                       # optional
 
 Unknown keys are errors, so typos are caught. The format is a small YAML subset: no anchors, tags or flow collections (`[a, b]`).
 
+## Task mining
+
+HarnessCI turns merged PRs that include tests into tasks. `splitDiff` takes the PR's diff (`git diff` output or GitHub's `.diff`) and splits it by path into a test half and a source half. Test paths are files in `test/`, `tests/`, `__tests__/`, `spec/`, `testdata/`, `__snapshots__/` or SwiftPM `Tests/` folders, .NET test projects such as `Foo.Tests/`, Gradle test source sets such as `src/androidTest/`, and test file names such as `x.test.ts`, `x.cy.ts`, `test_x.py`, `tests.py`, `x_test.go`, `x_spec.rb` and `FooTest.java`; pass `isTest` to use your own rule.
+
+- **Start state:** the merged tree with the source half undone (`startStatePatch`), which equals the parent commit plus the tests.
+- **Check:** the test half (`testPatch`).
+
+PRs with no new or changed test content, with only tests, with binary or copied source files, or that move a file between a test and a source path are rejected with a reason, as are diffs with paths that leave the repository, touch `.git` or contain control or invisible formatting characters.
+
 ## Development
 
 Requires Node 22.18 or newer. No build step is needed for development: Node runs the TypeScript sources directly.

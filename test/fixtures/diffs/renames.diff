@@ -1,0 +1,27 @@
+diff --git "a/src/caf\303\251.ts" "b/src/caf\303\251.ts"
+deleted file mode 100644
+index c501dbf..0000000
+--- "a/src/caf\303\251.ts"
++++ /dev/null
+@@ -1 +0,0 @@
+-café crème
+diff --git a/src/my dir/sp ace.ts b/src/my dir/moved file.ts
+similarity index 62%
+rename from src/my dir/sp ace.ts
+rename to src/my dir/moved file.ts
+index fe5841d..11cc7d8 100644
+--- a/src/my dir/sp ace.ts	
++++ b/src/my dir/moved file.ts	
+@@ -1,2 +1,3 @@
+ keep
+ more
++extra
+diff --git a/test/unit/math.test.ts b/test/unit/math.test.ts
+index d91171b..c1b0730 100644
+--- a/test/unit/math.test.ts
++++ b/test/unit/math.test.ts
+@@ -1,2 +1 @@
+-test(1)
+-test(2)
++x
+\ No newline at end of file
