@@ -49,6 +49,13 @@ test('isTestPath: test folders and test file names in common ecosystems', () => 
     'src/main/ThingTest.java',
     'Sources/ThingTests.swift',
     'src/ThingIT.java',
+    'app/tests.py',
+    'Tests/LibTests/Helpers.swift',
+    'cypress/e2e/login.cy.ts',
+    'src/androidTest/java/com/acme/Helper.kt',
+    'app/src/integrationTest/kotlin/Fixture.kt',
+    'src/Acme.Tests/Helpers.cs',
+    'Acme.UnitTests/Builders/UserBuilder.cs',
   ];
   const sources = [
     'src/latest.ts',
@@ -62,6 +69,12 @@ test('isTestPath: test folders and test file names in common ecosystems', () => 
     'src/spectrum.ts',
     'src/Contest.java',
     'test.sh',
+    'app/tests_util.py',
+    'src/main/kotlin/Contest.kt',
+    'lib/androidTest/a.kt',
+    'src/Acme.Testing/a.cs',
+    'src/Acme.Contest/a.cs',
+    'src/policy.ts',
   ];
   for (const path of tests) assert.equal(isTestPath(path), true, path);
   for (const path of sources) assert.equal(isTestPath(path), false, path);
@@ -94,6 +107,15 @@ test('handles renamed and deleted source files with spaces and quoted names', ()
     ],
   );
   assert.equal(result.startStatePatch, fixture('renames.start.patch'));
+});
+
+test('undoes a source file that became a symlink, removing the link before re-creating the file', () => {
+  const result = split(fixture('typechange.diff'));
+  assert.deepEqual(result.sourceFiles.map((f) => [f.status, f.newPath ?? f.oldPath]), [
+    ['deleted', 'src/link'],
+    ['added', 'src/link'],
+  ]);
+  assert.equal(result.startStatePatch, fixture('typechange.start.patch'));
 });
 
 test('a renamed test file stays in the test half', () => {

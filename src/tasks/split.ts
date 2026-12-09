@@ -76,13 +76,21 @@ export const TEST_DIRS: ReadonlySet<string> = new Set([
   '__snapshots__',
   '__fixtures__',
   '__mocks__',
+  'Tests', // SwiftPM
 ]);
+
+/** .NET test projects: `Foo.Tests`, `Foo.UnitTests`, `Foo.IntegrationTests`, `Foo.Test`. */
+const DOTNET_TEST_PROJECT = /^[A-Za-z0-9_.]+\.(?:Unit|Integration|Functional|Acceptance)?Tests?$/;
+
+/** Gradle and Kotlin source sets directly under `src/`: `androidTest`, `integrationTest`, `jvmTest`. */
+const GRADLE_TEST_SOURCE_SET = /^[a-z][A-Za-z0-9]*Test$/;
 
 /** File names that are tests in common ecosystems, whatever folder they are in. */
 const TEST_FILE_PATTERNS: readonly RegExp[] = [
-  /\.(?:test|spec)\.[A-Za-z0-9]+$/, // JS/TS and others: x.test.ts, x.spec.js
+  /\.(?:test|spec|cy)\.[A-Za-z0-9]+$/, // JS/TS and others: x.test.ts, x.spec.js, Cypress x.cy.ts
   /\.(?:test|spec)\.[A-Za-z0-9]+\.snap$/, // Jest snapshots next to the test
   /^test_[^/]+\.py$/, // pytest
+  /^tests\.py$/, // Django
   /_test\.(?:py|go|rb|exs|dart|rs|cc|cpp|c)$/, // pytest, Go, Minitest, ExUnit, Dart, Rust, C/C++
   /_spec\.rb$/, // RSpec
   /^conftest\.py$/, // pytest fixtures
@@ -91,14 +99,17 @@ const TEST_FILE_PATTERNS: readonly RegExp[] = [
 
 /**
  * True when `path` is a test file by path alone: inside a folder named as in {@link TEST_DIRS}
- * (case-sensitive), or with a test file name such as `x.test.ts`, `test_x.py`, `x_test.go`,
- * `x_spec.rb` or `FooTest.java`. Look-alikes such as `latest.ts`, `contest.py`, `attestation/`
- * and `testing-utils.ts` are not tests.
+ * (case-sensitive), a .NET test project folder such as `Foo.Tests`, or a Gradle test source set
+ * such as `src/androidTest`; or with a test file name such as `x.test.ts`, `x.cy.ts`,
+ * `test_x.py`, `tests.py`, `x_test.go`, `x_spec.rb` or `FooTest.java`. Look-alikes such as
+ * `latest.ts`, `contest.py`, `attestation/` and `testing-utils.ts` are not tests.
  */
 export function isTestPath(path: string): boolean {
   const parts = path.split('/');
   const name = parts.at(-1) ?? '';
-  if (parts.slice(0, -1).some((dir) => TEST_DIRS.has(dir))) return true;
+  const dirs = parts.slice(0, -1);
+  if (dirs.some((dir) => TEST_DIRS.has(dir) || DOTNET_TEST_PROJECT.test(dir))) return true;
+  if (dirs.some((dir, i) => i > 0 && dirs[i - 1] === 'src' && GRADLE_TEST_SOURCE_SET.test(dir))) return true;
   return TEST_FILE_PATTERNS.some((pattern) => pattern.test(name));
 }
 
@@ -121,7 +132,7 @@ export function splitDiff(diff: string, options: SplitOptions = {}): SplitResult
     } else (side === 'test' ? tests : sources).push(file);
   }
   const reversed: string[] = [];
-  for (const file of sources) {
+  for (const file of typeChangesSwapped(sources)) {
     const patch = reverseFilePatch(file);
     if (patch === null) {
       const why = file.binary ? 'binary files' : 'copies';
@@ -154,6 +165,23 @@ function sideOf(file: FilePatch, isTest: (path: string) => boolean): 'test' | 's
   const sides = [file.oldPath, file.newPath].filter((path) => path !== null).map(isTest);
   if (sides.every(Boolean)) return 'test';
   return sides.some(Boolean) ? 'mixed' : 'source';
+}
+
+/**
+ * git writes a type change (file to symlink or back) as a deletion and then an addition of the
+ * same path. Undone in that order, the path would be re-created before it is removed, which
+ * `git apply` refuses, so each such pair is swapped, as `git diff -R` writes it.
+ */
+function typeChangesSwapped(files: readonly ParsedFile[]): ParsedFile[] {
+  const out = [...files];
+  for (let i = 0; i + 1 < out.length; i++) {
+    const [first, second] = [out[i] as ParsedFile, out[i + 1] as ParsedFile];
+    if (first.status === 'deleted' && second.status === 'added' && first.oldPath === second.newPath) {
+      [out[i], out[i + 1]] = [second, first];
+      i++;
+    }
+  }
+  return out;
 }
 
 /** A test file counts as something to check against when it gains lines or binary content. */
