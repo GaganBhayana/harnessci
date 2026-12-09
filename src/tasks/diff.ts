@@ -7,8 +7,9 @@
  * (`git diff -C`) are read but cannot be reversed.
  *
  * Diffs are untrusted text, so the parser checks hunk line counts and that every place a path
- * appears agrees, rejects paths with `..` or `.git` segments, and its messages give line numbers,
- * never the diff's own text.
+ * appears agrees, rejects paths with `..` or `.git` segments or with control or invisible
+ * formatting characters (quoted or not), and its messages give line numbers, never the diff's own
+ * text. Blank lines before the first file and after the last are ignored.
  */
 
 /** How a file changed. A mode-only change is `modified`. */
@@ -85,12 +86,15 @@ export function parseDiffFiles(text: string):
   const lines = text.split('\n');
   if (lines.at(-1) === '') lines.pop();
   let at = 0;
-  while (at < lines.length && lines[at] === '') at++;
+  while (at < lines.length && isBlank(lines[at])) at++;
+  // Lines from `tail` on are all blank; they may still be empty context lines of the last hunk.
+  let tail = lines.length;
+  while (tail > at && isBlank(lines[tail - 1])) tail--;
   const files: ParsedFile[] = [];
   try {
     while (at < lines.length) {
       const end = nextFileStart(lines, at + 1);
-      files.push(parseFile(lines, at, end));
+      files.push(parseFile(lines, at, end, tail));
       at = end;
     }
   } catch (error) {
@@ -149,6 +153,10 @@ function rangeCount(range: string): number {
   return comma < 0 ? 1 : Number(range.slice(comma + 1));
 }
 
+function isBlank(line: string | undefined): boolean {
+  return line === '' || line === '\r';
+}
+
 function stripCr(line: string): string {
   return line.endsWith('\r') ? line.slice(0, -1) : line;
 }
@@ -168,23 +176,25 @@ interface Draft {
   binary: boolean;
 }
 
-function parseFile(lines: readonly string[], start: number, end: number): ParsedFile {
+function parseFile(lines: readonly string[], start: number, fileEnd: number, tail: number): ParsedFile {
   const header = stripCr(lines[start] ?? '');
   if (!header.startsWith('diff --git ')) fail(start, 'expected a "diff --git" line');
   const draft: Draft = { binary: false };
+  let end = fileEnd;
   let at = start + 1;
   while (at < end && !(lines[at] ?? '').startsWith('@@')) {
-    if (readHeaderLine(stripCr(lines[at] ?? ''), draft, at) === 'binary-data') {
+    if (at >= tail) end = at;
+    else if (readHeaderLine(stripCr(lines[at] ?? ''), draft, at) === 'binary-data') {
       at = end;
       break;
-    }
-    at++;
+    } else at++;
   }
   const hunks: Hunk[] = [];
   while (at < end) {
-    const hunk = readHunk(lines, at, end);
+    const hunk = readHunk(lines, at, end, tail);
     hunks.push(hunk.hunk);
     at = hunk.next;
+    if (at >= tail) end = Math.min(end, at);
   }
   if ((draft.minus !== undefined) !== (draft.plus !== undefined)) fail(start, 'file has only one of the "---" and "+++" lines');
   if (hunks.length > 0 && draft.minus === undefined) fail(start, 'hunks without "---" and "+++" lines');
@@ -262,7 +272,7 @@ function sidePath(rest: string, prefix: string, at: number): string | null {
   return name.slice(prefix.length);
 }
 
-function readHunk(lines: readonly string[], at: number, end: number): { hunk: Hunk; next: number } {
+function readHunk(lines: readonly string[], at: number, end: number, tail: number): { hunk: Hunk; next: number } {
   const header = HUNK_HEADER.exec(stripCr(lines[at] ?? ''));
   if (!header) fail(at, 'expected a hunk header');
   const oldRange = header[1] ?? '';
@@ -289,7 +299,7 @@ function readHunk(lines: readonly string[], at: number, end: number): { hunk: Hu
     i++;
   }
   if (i < end && (lines[i] ?? '').startsWith('\\') && !(body.at(-1) ?? '').startsWith('\\')) body.push(lines[i++] ?? '');
-  if (i < end && !(lines[i] ?? '').startsWith('@@')) fail(i, 'unexpected line after a hunk');
+  if (i < end && i < tail && !(lines[i] ?? '').startsWith('@@')) fail(i, 'unexpected line after a hunk');
   return { hunk: { oldRange, newRange, tail: header[3] ?? '', lines: body }, next: i };
 }
 
@@ -399,8 +409,15 @@ function checkSafePath(path: string, at: number): void {
   if (path === '' || path.startsWith('/') || segments.some((s) => s === '' || s === '.' || s === '..' || s.toLowerCase() === '.git')) {
     fail(at, 'path is empty, absolute or has an empty, ".", ".." or ".git" segment', 'unsafe-path');
   }
-  if (/[\0\n]/.test(path)) fail(at, 'path has a NUL or newline character', 'unsafe-path');
+  if (UNSAFE_CHARACTER.test(path)) fail(at, 'path has a control or invisible formatting character', 'unsafe-path');
 }
+
+/**
+ * C0 and C1 controls, DEL, and zero-width and bidi formatting characters. git quotes control
+ * characters, so a raw one means the diff was not written by git; either way such paths would
+ * reach task files and terminals.
+ */
+const UNSAFE_CHARACTER = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/u;
 
 /** The public {@link FilePatch} fields of a parsed file. */
 export function toFilePatch(file: ParsedFile): FilePatch {

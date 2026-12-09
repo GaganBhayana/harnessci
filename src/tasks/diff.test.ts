@@ -123,6 +123,28 @@ test('rejects paths that leave the repository or touch .git', () => {
   }
 });
 
+test('rejects paths with control or invisible formatting characters, quoted or not', () => {
+  const paths = ['x\u001b[31m', 'x\ry', 'x\u007f', 'x\u0085', 'evil\u202Egnp.ts', 'zero\u200Bwidth', '"a/x\\ty" "b/x\\ty"'];
+  for (const path of paths) {
+    const header = path.startsWith('"') ? `diff --git ${path}` : `diff --git a/${path} b/${path}`;
+    const found = issue(lines(header, 'old mode 100644', 'new mode 100755'));
+    assert.equal(found.code, 'unsafe-path', JSON.stringify(path));
+    assert.equal(found.line, 1);
+  }
+});
+
+test('blank lines after the last file are ignored and left out of its text', () => {
+  const edit = lines('diff --git a/a b/a', 'index 1..2 100644', '--- a/a', '+++ b/a', '@@ -1 +1 @@', '-x', '+y');
+  assert.equal(files(`${edit}\n\n`)[0]?.text, edit);
+  assert.equal(files(`${edit}\r\n`)[0]?.text, edit);
+  const modeOnly = lines('diff --git a/a b/a', 'old mode 100644', 'new mode 100755');
+  assert.deepEqual(files(`${edit}${modeOnly}\n\n`).map((f) => f.text), [edit, modeOnly]);
+  // A blank line the last hunk still needs is its empty context line, not trailing space.
+  const emptyLast = lines('diff --git a/a b/a', '--- a/a', '+++ b/a', '@@ -1,2 +1,2 @@', '-x', '+y', '');
+  assert.equal(files(`${emptyLast}\n`)[0]?.text, emptyLast);
+  assert.equal(issue(`${edit}\nsurprise\n`).line, 8);
+});
+
 test('rejects quoted paths that are not UTF-8', () => {
   assert.equal(issue(lines('diff --git "a/\\377" "b/\\377"', 'old mode 100644', 'new mode 100755')).code, 'unsafe-path');
 });
