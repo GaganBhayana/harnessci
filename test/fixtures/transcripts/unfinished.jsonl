@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"sess-5","model":"claude-sonnet-5-5","tools":["Bash"]}
+{"type":"assistant","message":{"id":"msg_u1","content":[{"type":"text","text":"Starting."}],"usage":{"input_tokens":100,"output_tokens":1,"cache_read_input_tokens":2000,"cache_creation_input_tokens":300}}}
+{"type":"assistant","message":{"id":"msg_u1","content":[{"type":"tool_use","id":"toolu_u1","name":"Bash","input":{"command":"npm ci"}}],"usage":{"input_tokens":100,"output_tokens":30,"cache_read_input_tokens":2000,"cache_creation_input_tokens":300}}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_u1","content":"added 120 packages"}]}}
+{"type":"assistant","message":{"id":"msg_u2","content":[{"type":"tool_use","id":"toolu_u2","name":"Bash","input":{"command":"npm test"}}],"usage":{"input_tokens":20,"output_tokens":10,"cache_read_input_tokens":2400,"cache_creation_input_tokens":0}}}

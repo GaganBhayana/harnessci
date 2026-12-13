@@ -1,0 +1,10 @@
+{"type":"system","subtype":"init","session_id":"sess-4","model":"claude-sonnet-5-5","tools":[]}
+
+{"type":"assistant","message":{"id":"msg_m1","content":[{"type":"text","text":"Working."}],"usage":{"input_tokens":10,"output_tokens":5}}}
+{"type":"assistant","message":{"id":"msg_m1","content":[{"type":"te
+npm WARN deprecated something@1.0.0
+{"type":"telemetry","data":{}}
+["not","an","object"]
+{"type":"user","message":"no content"}
+{"type":"assistant","message":{"id":"msg_m2","content":[{"type":"tool_use","id":"toolu_m","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":-5,"output_tokens":"many","cache_read_input_tokens":7}}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":2,"total_cost_usd":"0.01"}
