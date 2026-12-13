@@ -40,7 +40,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Acceptance: tests on multi-file diff fixtures, including renames.
 
 ### HC-006 Claude Code transcript parser
-- Status: todo
+- Status: review
 - Size: M
 - Depends on: none
 - Goal: `src/transcripts/claude.ts` parses Claude Code stream-JSON output into events (assistant text, tool calls with names and inputs, tool results, usage) and summarises tokens, cost, tool counts and skills invoked.
