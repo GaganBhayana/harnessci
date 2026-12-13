@@ -234,10 +234,38 @@ test('rejects input over the size or line limits', () => {
   const big = parseClaudeTranscript('x'.repeat(MAX_TRANSCRIPT_LENGTH + 1));
   assert.ok(!big.ok);
   assert.equal(big.issues[0]?.code, 'too-large');
-  const many = parseClaudeTranscript('\n'.repeat(MAX_TRANSCRIPT_LINES));
+  const many = parseClaudeTranscript('\n'.repeat(MAX_TRANSCRIPT_LINES + 1));
   assert.ok(!many.ok);
   assert.equal(many.issues[0]?.code, 'too-many-lines');
-  assert.ok(parseClaudeTranscript('\n'.repeat(MAX_TRANSCRIPT_LINES - 1)).ok);
+  assert.ok(!parseClaudeTranscript(`${'\n'.repeat(MAX_TRANSCRIPT_LINES)}x`).ok, 'an unterminated last line counts');
+});
+
+test('accepts exactly MAX_TRANSCRIPT_LINES newline-terminated lines', () => {
+  const lines = `${'{"type":"stream_event"}\n'.repeat(MAX_TRANSCRIPT_LINES - 1)}${line({ type: 'result', subtype: 'success' })}\n`;
+  const parsed = parse(lines);
+  assert.deepEqual(parsed.issues, []);
+  assert.equal(parsed.events[0]?.line, MAX_TRANSCRIPT_LINES);
+  assert.ok(parseClaudeTranscript('\n'.repeat(MAX_TRANSCRIPT_LINES)).ok);
+});
+
+test('a missing tool id is null, so an id-less result never matches an id-less call', () => {
+  const parsed = parse(
+    [
+      assistant('m1', [{ type: 'tool_use', name: 'Bash', input: {} }]),
+      line({ type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } }),
+    ].join('\n'),
+  );
+  assert.equal(ofKind(parsed, 'tool-call')[0]?.id, null);
+  assert.equal(ofKind(parsed, 'tool-result')[0]?.toolUseId, null);
+});
+
+test('a cut inside a surrogate pair drops the whole character', () => {
+  const long = `${'x'.repeat(MAX_TOOL_RESULT_TEXT - 1)}😀tail`;
+  const parsed = parse(line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: long }] } }));
+  const [result] = ofKind(parsed, 'tool-result');
+  assert.equal(result?.text, 'x'.repeat(MAX_TOOL_RESULT_TEXT - 1));
+  assert.equal(result?.truncated, true);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(result?.text ?? ''), 'no lone high surrogate at the end');
 });
 
 test('keeps at most MAX_ISSUES issues and counts the rest', () => {

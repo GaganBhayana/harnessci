@@ -61,10 +61,12 @@ export type TranscriptEvent =
     })
   | (MessageEventBase & { readonly kind: 'text'; readonly text: string })
   | (MessageEventBase & { readonly kind: 'thinking'; readonly length: number })
-  | (MessageEventBase & { readonly kind: 'tool-call'; readonly id: string; readonly name: string; readonly input: unknown })
+  /** `id` is null when the `tool_use` block has none, so it never matches another call or result. */
+  | (MessageEventBase & { readonly kind: 'tool-call'; readonly id: string | null; readonly name: string; readonly input: unknown })
   | (MessageEventBase & {
       readonly kind: 'tool-result';
-      readonly toolUseId: string;
+      /** Id of the call this answers; null when the block has none. */
+      readonly toolUseId: string | null;
       readonly isError: boolean;
       readonly text: string;
       readonly truncated: boolean;
@@ -152,10 +154,11 @@ export function parseClaudeTranscript(text: string): TranscriptResult {
   if (text.length > MAX_TRANSCRIPT_LENGTH) {
     return fail('too-large', `transcript is longer than ${MAX_TRANSCRIPT_LENGTH} characters`);
   }
-  const lines = text.replace(/^﻿/, '').split('\n');
-  if (lines.length > MAX_TRANSCRIPT_LINES) {
+  const body = text.replace(/^\uFEFF/, '');
+  if (countLines(body, MAX_TRANSCRIPT_LINES + 1) > MAX_TRANSCRIPT_LINES) {
     return fail('too-many-lines', `transcript has more than ${MAX_TRANSCRIPT_LINES} lines`);
   }
+  const lines = body.split('\n');
   const state = new ParseState();
   lines.forEach((raw, index) => state.readLine(raw, index + 1));
   return { ok: true, value: state.finish() };
@@ -244,8 +247,7 @@ class ParseState {
     } else if (block.type === 'thinking' && typeof block.thinking === 'string') {
       this.events.push({ kind: 'thinking', ...base, length: block.thinking.length });
     } else if (block.type === 'tool_use' && typeof block.name === 'string') {
-      const id = str(block.id) ?? '';
-      this.events.push({ kind: 'tool-call', ...base, id, name: block.name, input: block.input ?? null });
+      this.events.push({ kind: 'tool-call', ...base, id: str(block.id), name: block.name, input: block.input ?? null });
       bump(this.toolCounts, block.name);
       if (block.name === 'Skill' && isObject(block.input) && typeof block.input.skill === 'string') {
         bump(this.skillCounts, block.input.skill);
@@ -258,8 +260,8 @@ class ParseState {
     const isError = block.is_error === true;
     const full = resultText(block.content);
     const truncated = full.length > MAX_TOOL_RESULT_TEXT;
-    const text = truncated ? full.slice(0, MAX_TOOL_RESULT_TEXT) : full;
-    this.events.push({ kind: 'tool-result', ...base, toolUseId: str(block.tool_use_id) ?? '', isError, text, truncated });
+    const text = truncated ? cut(full, MAX_TOOL_RESULT_TEXT) : full;
+    this.events.push({ kind: 'tool-result', ...base, toolUseId: str(block.tool_use_id), isError, text, truncated });
     if (isError) this.toolErrors += 1;
   }
 
@@ -333,6 +335,28 @@ class ParseState {
     }
     return total;
   }
+}
+
+/**
+ * Lines in `text`, counting up to `stop`. A final `\n` ends the last line rather than starting
+ * an empty one, so `"a\n"` is one line and `""` is none. Nothing is allocated per line.
+ */
+function countLines(text: string, stop: number): number {
+  let lines = 0;
+  let from = 0;
+  while (from < text.length && lines < stop) {
+    lines += 1;
+    const end = text.indexOf('\n', from);
+    if (end === -1) break;
+    from = end + 1;
+  }
+  return lines;
+}
+
+/** The first `max` UTF-16 units of `text`, one fewer when the cut would split a surrogate pair. */
+function cut(text: string, max: number): string {
+  const code = text.charCodeAt(max - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max);
 }
 
 function readUsage(value: unknown): TokenUsage | null {
