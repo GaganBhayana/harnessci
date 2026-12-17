@@ -8,3 +8,4 @@ export * from './tasks/model.ts';
 export * from './tasks/diff.ts';
 export * from './tasks/split.ts';
 export * from './transcripts/claude.ts';
+export * from './metrics.ts';

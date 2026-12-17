@@ -1,0 +1,26 @@
+diff --git a/src/date.ts b/src/date.ts
+index 1a2b3c4..5d6e7f8 100644
+--- a/src/date.ts
++++ b/src/date.ts
+@@ -1,3 +1,3 @@
+ export function parseDate(text: string): Date {
+-  return new Date(text);
++  return new Date(text.replace(' ', 'T'));
+ }
+diff --git a/src/date_test.go b/src/date_test.go
+index 2b3c4d5..6e7f809 100644
+--- a/src/date_test.go
++++ b/src/date_test.go
+@@ -1,3 +1,7 @@
+-func TestOffset(t *testing.T) {
++func TestOffsetPlus(t *testing.T) {
++	check(t)
++}
++
++func (s *Suite) TestOffsetMinus() {
+ 	check(t)
+ }
+diff --git a/src/util/old.ts b/src/util/new.ts
+similarity index 100%
+rename from src/util/old.ts
+rename to src/util/new.ts
