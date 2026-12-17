@@ -40,6 +40,10 @@ PRs with no new or changed test content, with only tests, with binary or copied 
 
 `parseClaudeTranscript` reads Claude Code's `claude -p --output-format stream-json --verbose` output and returns typed events (init, assistant text, thinking, tool calls with their inputs, tool results, per-message usage, the final result) and a summary: tokens (input, output, cache read and creation), cost, turns, duration, tool calls by name, tool errors and skills invoked through the `Skill` tool. Token totals come from the `result` line when there is one, otherwise from the assistant messages, counting each message once even though Claude Code repeats its usage on every content-block line. Blank lines are skipped and malformed lines or unknown types are reported with their line number; a run with no `result` line is flagged as unfinished. Input over 64 MiB or 200,000 lines is rejected.
 
+## Statistics
+
+HarnessCI compares base and PR runs with intervals, never single runs. `bootstrapPassRate`, `bootstrapMean`, `bootstrapPassRateDiff` and `bootstrapMeanDiff` return percentile bootstrap intervals (default 10,000 resamples, 95 %, linear interpolation between order statistics) for a pass rate, a mean (tokens, cost, wall time) or the head − base difference; `twoProportionTest` is the pooled two-proportion z-test with a two-sided p-value and a `smallSample` flag when a group expects fewer than 5 passes or failures. Resampling uses a seeded mulberry32 generator (`createRng`), so the same runs and seed always give the same interval. Empty samples, a single run, a confidence outside (0, 1), a non-positive iteration count, non-finite values and overflowing sums come back as issues, never as NaN. Runs are treated as independent (no grouping by task), which errs towards "no significant change".
+
 ## Development
 
 Requires Node 22.18 or newer. No build step is needed for development: Node runs the TypeScript sources directly.
