@@ -47,7 +47,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Acceptance: tests with small synthetic transcripts.
 
 ### HC-007 Behaviour metrics
-- Status: review (PR #8)
+- Status: done (PR #8)
 - Size: S
 - Depends on: HC-006
 - Goal: `src/metrics.ts` computes per-run metrics: pass, tokens, cost, wall time, tool calls, files edited outside an allowed scope, tests deleted.
