@@ -13,7 +13,8 @@
  *   task's allowed globs;
  * - **tests deleted**: test files the run deleted (or moved out of a test path) and the test cases
  *   it removed, counted from test declarations (`it(`, `def test_`, `func TestX(`, `@Test`, …) on
- *   removed and added lines of test files. Skipping a test (`it.skip(`) is not counted.
+ *   removed and added lines of test files. A test moved to another test file and skipping a test
+ *   (`it.skip(`) are not counted.
  *
  * The diff is the agent's change to the worktree (`git diff` from the start state, with untracked
  * files added), so it is untrusted text and goes through the same parser as mined diffs. Scope
@@ -57,7 +58,10 @@ export interface RunInput {
 export interface TestsDeleted {
   /** Test files deleted, or renamed to a path that is not a test; old paths, in diff order. */
   readonly files: readonly string[];
-  /** Test cases removed: per test file, declarations removed minus declarations added, if positive. */
+  /**
+   * Test cases removed: declarations removed and not added with the same text in any test file
+   * (moves), then per test file those minus declarations added, if positive.
+   */
   readonly cases: number;
 }
 
@@ -111,14 +115,15 @@ export const MAX_SCOPE_PATTERN_LENGTH = 1024;
 /**
  * Lines that declare one test case, matched against a diff line's text without its leading
  * whitespace: JS/TS (`it(`, `test.only(`, `test.each(…)(`), Python and Minitest (`def test…`),
- * Go (`func TestX(` and suite methods), Rust (`#[test]`, `#[tokio::test]`), JUnit and Kotlin
+ * Go (`func TestX(`, not `TestMain` or `Testable`, and suite methods), Rust (`#[test]`, `#[tokio::test]`), JUnit and Kotlin
  * (`@Test`, `@ParameterizedTest`), .NET (`[Fact]`, `[Theory]`, `[Test]`, `[TestMethod]`,
  * `[TestCase(…)]`) and RSpec (`it "…"`).
  */
 const TEST_DECLARATIONS: readonly RegExp[] = [
   /^(?:it|test|specify)(?:\.[A-Za-z]+)*\s*\(/,
   /^(?:async\s+)?def\s+test\w*/,
-  /^func\s+(?:\([^)]*\)\s*)?Test\w*\s*\(/,
+  /^func\s+Test(?!Main\s*\()(?:[^\sa-z(]\w*)?\s*\(/,
+  /^func\s+\([^)]*\)\s*Test\w*\s*\(/,
   /^#\[(?:[a-z_]+::)?test\b/,
   /^@(?:Test|ParameterizedTest|RepeatedTest)\b/,
   /^\[(?:Fact|Theory|Test|TestMethod|TestCase)\b/,
@@ -264,44 +269,75 @@ function pickWallTime(runner: number | undefined, transcript: number | null): { 
   return { ms: null, source: null };
 }
 
+/** Paths the run touched. A copy leaves its source as it was, so only the copy counts. */
 function changedPaths(files: readonly ParsedFile[]): string[] {
   const seen = new Set<string>();
   for (const file of files) {
-    if (file.oldPath !== null) seen.add(file.oldPath);
+    if (file.oldPath !== null && file.status !== 'copied') seen.add(file.oldPath);
     if (file.newPath !== null) seen.add(file.newPath);
   }
   return [...seen];
 }
 
+/**
+ * Deleted test files and removed test cases. A declaration removed in one test file and added
+ * with the same text (ignoring indentation) in any test file is a moved test, not a removed one;
+ * what is left is counted per file as removed minus added. A copy removes nothing from its
+ * source, and a file deleted and added again at the same path (a type change, such as a file
+ * becoming a symlink) is not a deleted file, though the cases it lost still count.
+ */
 function countDeletedTests(files: readonly ParsedFile[], isTest: (path: string) => boolean): TestsDeleted {
+  const readded = new Set(files.filter((file) => file.status === 'added').map((file) => file.newPath));
   const deleted: string[] = [];
-  let cases = 0;
+  const perFile: { readonly removed: readonly string[]; readonly added: readonly string[] }[] = [];
+  const addedTexts = new Map<string, number>();
   for (const file of files) {
-    const wasTest = file.oldPath !== null && isTest(file.oldPath);
+    const copy = file.status === 'copied';
+    const wasTest = !copy && file.oldPath !== null && isTest(file.oldPath);
     const isStillTest = file.newPath !== null && isTest(file.newPath);
-    if (wasTest && !isStillTest && file.oldPath !== null) deleted.push(file.oldPath);
-    if (wasTest || isStillTest) cases += removedDeclarations(file);
+    if (wasTest && !isStillTest && file.oldPath !== null && !readded.has(file.oldPath)) deleted.push(file.oldPath);
+    if (!wasTest && !isStillTest) continue;
+    const decls = declarations(file);
+    const removed = copy ? [] : decls.removed;
+    for (const text of decls.added) addedTexts.set(text, (addedTexts.get(text) ?? 0) + 1);
+    perFile.push({ removed, added: decls.added });
   }
+  // A removed declaration whose text some test file adds is a move: cancel one of each.
+  const moved = new Map<string, number>();
+  const unmatched = perFile.map(({ removed }) =>
+    removed.filter((text) => {
+      const left = addedTexts.get(text) ?? 0;
+      if (left === 0) return true;
+      addedTexts.set(text, left - 1);
+      moved.set(text, (moved.get(text) ?? 0) + 1);
+      return false;
+    }).length,
+  );
+  let cases = 0;
+  perFile.forEach(({ added }, index) => {
+    const fresh = added.filter((text) => {
+      const left = moved.get(text) ?? 0;
+      if (left === 0) return true;
+      moved.set(text, left - 1);
+      return false;
+    }).length;
+    cases += Math.max(0, (unmatched[index] ?? 0) - fresh);
+  });
   return { files: deleted, cases };
 }
 
-/** Test declarations removed from one file minus those added, never below zero. */
-function removedDeclarations(file: ParsedFile): number {
-  let removed = 0;
-  let added = 0;
+/** Texts of the test declarations a file's hunks remove and add, without indentation. */
+function declarations(file: ParsedFile): { removed: string[]; added: string[] } {
+  const removed: string[] = [];
+  const added: string[] = [];
   for (const hunk of file.hunks) {
     for (const line of hunk.lines) {
       const sign = line[0];
       if (sign !== '-' && sign !== '+') continue;
-      if (!isTestDeclaration(line.slice(1))) continue;
-      if (sign === '-') removed++;
-      else added++;
+      const code = line.slice(1).trim();
+      if (!TEST_DECLARATIONS.some((pattern) => pattern.test(code))) continue;
+      (sign === '-' ? removed : added).push(code);
     }
   }
-  return Math.max(0, removed - added);
-}
-
-function isTestDeclaration(text: string): boolean {
-  const code = text.trimStart();
-  return TEST_DECLARATIONS.some((pattern) => pattern.test(code));
+  return { removed, added };
 }

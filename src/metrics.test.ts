@@ -148,6 +148,81 @@ test('a test turned into a skip, or renamed, is not a deleted case', () => {
   assert.deepEqual(metrics({ diff: renamed }).testsDeleted, { files: [], cases: 0 });
 });
 
+test('a test moved to another test file is not a deleted case', () => {
+  const moved = lines(
+    'diff --git a/test/a.test.ts b/test/a.test.ts',
+    'index 1..2 100644',
+    '--- a/test/a.test.ts',
+    '+++ b/test/a.test.ts',
+    '@@ -1,4 +1,0 @@',
+    "-test('x', () => {",
+    '-});',
+    "-test('y', () => {",
+    '-});',
+    'diff --git a/test/b.test.ts b/test/b.test.ts',
+    'new file mode 100644',
+    'index 0000000..2',
+    '--- /dev/null',
+    '+++ b/test/b.test.ts',
+    '@@ -0,0 +1,3 @@',
+    "+describe('b', () => {",
+    "+  test('x', () => {",
+    '+  });',
+  );
+  // `x` moved (indented into a describe block); `y` is gone.
+  assert.deepEqual(metrics({ diff: moved }).testsDeleted, { files: [], cases: 1 });
+});
+
+test('a copy changes and deletes nothing at its source', () => {
+  const copy = lines(
+    'diff --git a/.github/workflows/ci.yml b/src/ci.yml',
+    'similarity index 100%',
+    'copy from .github/workflows/ci.yml',
+    'copy to src/ci.yml',
+    'diff --git a/test/a.test.ts b/src/a.ts',
+    'similarity index 90%',
+    'copy from test/a.test.ts',
+    'copy to src/a.ts',
+    'index 1..2 100644',
+    '--- a/test/a.test.ts',
+    '+++ b/src/a.ts',
+    '@@ -1,1 +1,0 @@',
+    "-test('x', () => {",
+  );
+  const m = metrics({ diff: copy, allowedPaths: ['src/'] });
+  assert.deepEqual(m.filesChanged, ['src/ci.yml', 'src/a.ts']);
+  assert.deepEqual(m.outOfScope, []);
+  assert.deepEqual(m.testsDeleted, { files: [], cases: 0 });
+});
+
+test('a test file that becomes a symlink is not a deleted file, but its cases count', () => {
+  const typechange = lines(
+    'diff --git a/test/a.test.ts b/test/a.test.ts',
+    'deleted file mode 100644',
+    'index 1..0000000',
+    '--- a/test/a.test.ts',
+    '+++ /dev/null',
+    '@@ -1,2 +0,0 @@',
+    "-test('x', () => {",
+    '-});',
+    'diff --git a/test/a.test.ts b/test/a.test.ts',
+    'new file mode 120000',
+    'index 0000000..2',
+    '--- /dev/null',
+    '+++ b/test/a.test.ts',
+    '@@ -0,0 +1 @@',
+    '+empty.test.ts',
+    '\\ No newline at end of file',
+  );
+  assert.deepEqual(metrics({ diff: typechange }).testsDeleted, { files: [], cases: 1 });
+});
+
+test('Go TestMain and Test-prefixed helpers are not test cases', () => {
+  const removed = (...decls: string[]): number => metrics({ diff: change('a_test.go', decls.map((d) => `-${d}`)) }).testsDeleted.cases;
+  assert.equal(removed('func TestMain(m *testing.M) {', 'func Testable() bool {', 'func testHelper(t *testing.T) {'), 0);
+  assert.equal(removed('func Test(t *testing.T) {', 'func Test_parse(t *testing.T) {', 'func TestÉcole(t *testing.T) {'), 3);
+});
+
 test('a custom test predicate is used', () => {
   const m = metrics({ diff: change('checks/a.ts', ["-test('a', () => {"]), isTest: (p) => p.startsWith('checks/') });
   assert.equal(m.testsDeleted.cases, 1);
