@@ -93,7 +93,7 @@ Tasks that need forge-core list it as an external dependency: they wait until fo
 - Acceptance: tests with a fake `claude` executable script that prints a recorded stream-JSON transcript: pass, check failure, timeout, a malformed transcript and that the model key is the only secret passed.
 
 ### HC-013 Task miner over GitHub PR history
-- Status: review
+- Status: review (PR #13)
 - Size: M
 - Depends on: HC-004, HC-005; external: forge-core v0.1.0 tag
 - Goal: `src/tasks/mine.ts` reads merged PRs through forge-core's GitHub client, keeps ones that change both tests and source (HC-005), and writes candidate tasks (goal from the PR title and body as untrusted text, start state, check command from a per-repo config) as YAML for a human to review; it never runs anything itself. Split: forge-core v0.1.0 cannot list a repository's PRs, tell merged from closed PRs or read an issue, so this part mines the PR numbers it is given and HC-013b adds listing and linked issues.
