@@ -13,3 +13,6 @@ export * from './metrics.ts';
 export * from './stats/bootstrap.ts';
 export * from './report.ts';
 export * from './runner/worktree.ts';
+export * from './adapters/types.ts';
+export * from './adapters/commands.ts';
+export * from './adapters/claude-code.ts';
