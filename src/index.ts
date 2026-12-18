@@ -12,3 +12,4 @@ export * from './transcripts/claude.ts';
 export * from './metrics.ts';
 export * from './stats/bootstrap.ts';
 export * from './report.ts';
+export * from './runner/worktree.ts';

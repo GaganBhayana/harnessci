@@ -79,7 +79,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 Tasks that need forge-core list it as an external dependency: they wait until forge-core v0.1.0 is tagged and this repo depends on it.
 
 ### HC-011 Git worktree manager on the forge-core sandbox runner
-- Status: todo
+- Status: done (PR #12)
 - Size: M
 - Depends on: HC-005; external: forge-core v0.1.0 tag
 - Goal: `src/runner/worktree.ts` creates a throwaway worktree per run from a local clone at a given commit (`git worktree add --detach`), applies the task's start-state patch and the config under test (base or PR files copied in), and always removes the worktree afterwards, even when the run fails or times out. Every git call goes through forge-core's `Runner` with argument arrays (no shell), an empty environment plus an allowlist, and a timeout.
