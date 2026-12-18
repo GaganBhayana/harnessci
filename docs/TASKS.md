@@ -54,7 +54,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Acceptance: tests from parsed transcript fixtures and diff fixtures.
 
 ### HC-008 Bootstrap confidence intervals and significance
-- Status: review (PR #9)
+- Status: done (PR #9)
 - Size: M
 - Depends on: none
 - Goal: `src/stats/bootstrap.ts` with a seeded PRNG, bootstrap CI for pass-rate and mean differences, and a two-proportion test; deterministic given a seed.
