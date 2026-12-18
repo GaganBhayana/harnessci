@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { CACHE_KEY_FORMAT, CONFIG_HASH_FORMAT, MAX_CONFIG_FILES, MAX_JSON_DEPTH, MAX_KEY_FIELD_LENGTH, cacheKey, canonicalJson } from './key.ts';
+import { CACHE_KEY_FORMAT, CONFIG_HASH_FORMAT, MAX_CONFIG_FILES, MAX_JSON_DEPTH, MAX_KEY_FIELD_LENGTH, MAX_REPEAT, MAX_SETTINGS, cacheKey, canonicalJson } from './key.ts';
 import type { CacheConfigFile, CacheKey, CacheKeyInput, CacheKeyIssue } from './key.ts';
 import { parseTask } from '../tasks/model.ts';
 import type { Task } from '../tasks/model.ts';
@@ -74,12 +74,12 @@ test('the key material is the documented canonical JSON', () => {
   assert.equal(configHash, sha(config));
   const material =
     `{"commit":"${COMMIT}","configHash":"${sha(config)}","format":"${CACHE_KEY_FORMAT}",` +
-    '"harness":{"name":"claude-code","version":"2.1.3"},"model":"claude-opus-4-1",' +
+    '"harness":{"name":"claude-code","version":"2.1.3"},"model":"claude-opus-4-1","repeat":0,"settings":{},' +
     '"task":{"check":{"command":"npm test","expectExit":0},"id":"fix-date-parsing","prompt":"Fix parseDate.\\n","setup":"npm ci","timeoutSec":900}}';
   assert.equal(actual, sha(material));
   // Pinned (and checked with `sha256sum`) so that an accidental format change fails here; a
   // deliberate one bumps CACHE_KEY_FORMAT and this value.
-  assert.equal(actual, 'sha256:c554d458569902a20b6bb1152d956638fc21ad3804a16fddba9a1db72d1ba9a9');
+  assert.equal(actual, 'sha256:d9e28a7519afefef7176b34246995e10f438bfdc5533034e2456843e897fa6b4');
 });
 
 test('key order and YAML formatting of the task do not change the key', () => {
@@ -198,6 +198,54 @@ test('each run-relevant task field, the commit, the harness and the model change
   assert.equal(keys.size, changes.length + 2);
   // Undefined setup is the same as no setup.
   assert.equal(key({ task: { ...noSetup, setup: undefined } as unknown as Task }).key, key({ task: noSetup }).key);
+});
+
+test('each repeat of a run has its own key; repeat 0 is the default', () => {
+  const keys = new Set([0, 1, 2, MAX_REPEAT].map((repeat) => key({ repeat }).key));
+  assert.equal(keys.size, 4);
+  assert.equal(key({ repeat: 0 }).key, key().key);
+  for (const repeat of [-1, 0.5, MAX_REPEAT + 1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.deepEqual(
+      issues({ repeat }).map((issue) => issue.message),
+      [`"repeat" must be a whole number from 0 to ${MAX_REPEAT}`],
+      String(repeat),
+    );
+  }
+  assert.throws(() => cacheKey({ ...input(), repeat: '1' as unknown as number }), TypeError);
+});
+
+test('runner settings change the key; their order does not', () => {
+  const base = key({ settings: { maxTurns: 30, budgetUsd: 2, tools: 'Read,Edit' } }).key;
+  assert.equal(key({ settings: { tools: 'Read,Edit', budgetUsd: 2, maxTurns: 30 } }).key, base);
+  const changed = [
+    { maxTurns: 31, budgetUsd: 2, tools: 'Read,Edit' },
+    { maxTurns: '30', budgetUsd: 2, tools: 'Read,Edit' },
+    { maxTurns: 30, budgetUsd: 2, tools: 'Read,Edit,Bash' },
+    { maxTurns: 30, budgetUsd: 2, tools: 'Read,Edit', verbose: false },
+    { maxTurns: 30, tools: 'Read,Edit' },
+  ];
+  const keys = new Set([base, key().key, ...changed.map((settings) => key({ settings }).key)]);
+  assert.equal(keys.size, changed.length + 2);
+  assert.equal(key({ settings: {} }).key, key().key);
+  // A setting named like a prototype key is an ordinary setting.
+  assert.notEqual(key({ settings: JSON.parse('{"__proto__":1}') }).key, key().key);
+});
+
+test('invalid runner settings are reported by position, never echoing them', () => {
+  const found = issues({ settings: { ok: 1, '': 1, 'bad\u200b': 1, nan: Number.NaN, obj: {} as unknown as string, lone: '\uD800' } });
+  assert.deepEqual(
+    found.map((issue) => issue.message),
+    [
+      'setting 2 has an empty, overlong or invalid name',
+      'setting 3 has an empty, overlong or invalid name',
+      'setting 4 must be a string with no unpaired surrogates, a finite number or a boolean',
+      'setting 5 must be a string with no unpaired surrogates, a finite number or a boolean',
+      'setting 6 must be a string with no unpaired surrogates, a finite number or a boolean',
+    ],
+  );
+  const many = Object.fromEntries(Array.from({ length: MAX_SETTINGS + 1 }, (_, i) => [`s${i}`, i]));
+  assert.deepEqual(issues({ settings: many }).map((issue) => issue.message), [`${MAX_SETTINGS + 1} settings given; the limit is ${MAX_SETTINGS}`]);
+  assert.throws(() => cacheKey({ ...input(), settings: [] as unknown as Record<string, number> }), TypeError);
 });
 
 test('field boundaries cannot be shifted to forge a key', () => {
@@ -407,6 +455,9 @@ test('canonicalJson: refuses values it cannot encode exactly', () => {
     [Object('s'), /non-plain object/],
     [new Uint8Array(1), /non-plain object/],
     [{ [Symbol('k')]: 1 }, /symbol keys/],
+    [Object.assign([1, 2], { extra: 'x' }), /non-index properties at \$/],
+    [{ list: Object.assign([1], { '01': 2 }) }, /non-index properties at \$\["list"\]/],
+    [Object.defineProperty({ a: 1 }, 'hidden', { value: 1 }), /non-enumerable properties at \$/],
   ];
   for (const [value, pattern] of table) assert.throws(() => canonicalJson(value), (error: unknown) => error instanceof TypeError && pattern.test(error.message), String(pattern));
 });

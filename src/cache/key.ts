@@ -23,6 +23,11 @@
  *   absolute paths, `..` segments and control or invisible characters are refused. A config
  *   file that exists but is empty is different from one that is absent.
  * - **Harness** name and version, and the **model**, as given (no case folding or trimming).
+ * - **Settings:** every limit or option the runner passes to the harness that can change the
+ *   outcome, such as a max-turns limit, a per-run budget or a tool allowlist, as a flat record of
+ *   strings, finite numbers and booleans. A result made under other settings is never reused.
+ * - **Repeat:** the 0-based repeat number. Runs are repeated to measure variance, so each repeat
+ *   has its own key; otherwise repeat 2 would be a cache hit returning repeat 1's result.
  *
  * The values are combined as {@link canonicalJson} with a `format` field
  * ({@link CACHE_KEY_FORMAT}, {@link CONFIG_HASH_FORMAT}) that keeps the two hashes apart and
@@ -51,6 +56,13 @@ export interface CacheKeyInput {
   readonly harness: { readonly name: string; readonly version: string };
   /** Model id, for example `claude-opus-4-1`. */
   readonly model: string;
+  /**
+   * Runner settings that can change a run's outcome, for example `{ maxTurns: 30, budgetUsd: 2 }`.
+   * Values are strings, finite numbers or booleans. Defaults to none.
+   */
+  readonly settings?: Readonly<Record<string, string | number | boolean>>;
+  /** 0-based repeat number of this run among the N repeats of the same inputs. Defaults to 0. */
+  readonly repeat?: number;
 }
 
 /** A run's cache key and the hash of its config files, both `sha256:` and 64 lowercase hex digits. */
@@ -84,6 +96,10 @@ export const MAX_CONFIG_FILES = 10_000;
 export const MAX_CONFIG_PATH_LENGTH = 4096;
 /** Longest harness name, harness version or model id accepted. */
 export const MAX_KEY_FIELD_LENGTH = 256;
+/** Most runner settings accepted in one key. */
+export const MAX_SETTINGS = 100;
+/** Highest repeat number accepted. */
+export const MAX_REPEAT = 1_000_000;
 /** Deepest nesting of arrays and objects {@link canonicalJson} accepts. */
 export const MAX_JSON_DEPTH = 100;
 
@@ -114,6 +130,12 @@ export function cacheKey(input: CacheKeyInput): CacheKeyResult {
       issues.push({ code: 'invalid-field', message: `"task.${name}" is not valid Unicode (it has an unpaired surrogate)` });
     }
   }
+  const settings = checkSettings(input.settings ?? {}, issues);
+  const repeat = input.repeat ?? 0;
+  if (typeof repeat !== 'number') throw new TypeError('repeat must be a number');
+  if (!Number.isSafeInteger(repeat) || repeat < 0 || repeat > MAX_REPEAT) {
+    issues.push({ code: 'invalid-field', message: `"repeat" must be a whole number from 0 to ${MAX_REPEAT}` });
+  }
   const configHash = hashConfigFiles(input.configFiles, issues);
   if (issues.length > 0 || configHash === undefined) return { ok: false, issues };
   const material = {
@@ -129,6 +151,8 @@ export function cacheKey(input: CacheKeyInput): CacheKeyResult {
     configHash,
     harness: { name: input.harness.name, version: input.harness.version },
     model: input.model,
+    settings,
+    repeat,
   };
   return { ok: true, value: { key: sha256(canonicalJson(material)), configHash } };
 }
@@ -146,8 +170,9 @@ export function cacheKey(input: CacheKeyInput): CacheKeyResult {
  * `JSON.parse` or `Object.fromEntries`) is kept as an ordinary key. `toJSON` is not called.
  * @throws TypeError for anything else, rather than dropping or converting it silently: `undefined`,
  * functions, symbols, bigints, `NaN` and infinities, strings with unpaired surrogates, array holes,
- * symbol keys, objects whose prototype is not `Object.prototype` or `null` (such as `Date`, `Map`
- * or class instances), cycles and nesting deeper than {@link MAX_JSON_DEPTH}.
+ * array properties other than indexes, non-enumerable own properties, symbol keys, objects whose
+ * prototype is not `Object.prototype` or `null` (such as `Date`, `Map` or class instances), cycles
+ * and nesting deeper than {@link MAX_JSON_DEPTH}.
  */
 export function canonicalJson(value: unknown): string {
   const out: string[] = [];
@@ -185,6 +210,11 @@ function writeJson(value: unknown, out: string[], ancestors: Set<object>, at: st
 }
 
 function writeArray(value: readonly unknown[], out: string[], ancestors: Set<object>, at: string): void {
+  for (const name of Object.getOwnPropertyNames(value)) {
+    if (name !== 'length' && !(/^(?:0|[1-9][0-9]*)$/.test(name) && Number(name) < value.length)) {
+      throw new TypeError(`canonicalJson cannot encode an array with non-index properties at ${at}`);
+    }
+  }
   out.push('[');
   for (let i = 0; i < value.length; i++) {
     if (!Object.hasOwn(value, i)) throw new TypeError(`canonicalJson cannot encode an array hole at ${at}[${i}]`);
@@ -201,6 +231,9 @@ function writeObject(value: object, out: string[], ancestors: Set<object>, at: s
   }
   if (Object.getOwnPropertySymbols(value).length > 0) throw new TypeError(`canonicalJson cannot encode symbol keys at ${at}`);
   const record = value as Readonly<Record<string, unknown>>;
+  if (Object.getOwnPropertyNames(record).length !== Object.keys(record).length) {
+    throw new TypeError(`canonicalJson cannot encode non-enumerable properties at ${at}`);
+  }
   out.push('{');
   for (const [i, key] of Object.keys(record).sort().entries()) {
     const where = `${at}[${JSON.stringify(key)}]`;
@@ -270,6 +303,31 @@ function contentDigest(content: string | Uint8Array, index: number, issues: Cach
     return undefined;
   }
   return sha256(content);
+}
+
+/** Checks the runner settings and returns them as a plain object, or `{}` after adding issues. */
+function checkSettings(settings: Readonly<Record<string, unknown>>, issues: CacheKeyIssue[]): Record<string, string | number | boolean> {
+  if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) throw new TypeError('settings must be an object');
+  const names = Object.keys(settings);
+  const out: Record<string, string | number | boolean> = {};
+  if (names.length > MAX_SETTINGS) {
+    issues.push({ code: 'invalid-field', message: `${names.length} settings given; the limit is ${MAX_SETTINGS}` });
+    return {};
+  }
+  const before = issues.length;
+  for (const [i, name] of names.entries()) {
+    // Setting names are reported by position: they may come from untrusted config.
+    const label = `setting ${i + 1}`;
+    const value = settings[name];
+    if (name === '' || name.length > MAX_KEY_FIELD_LENGTH || FORBIDDEN.test(name)) {
+      issues.push({ code: 'invalid-field', message: `${label} has an empty, overlong or invalid name` });
+    } else if (typeof value === 'string' ? LONE_SURROGATE.test(value) : typeof value === 'number' ? !Number.isFinite(value) : typeof value !== 'boolean') {
+      issues.push({ code: 'invalid-field', message: `${label} must be a string with no unpaired surrogates, a finite number or a boolean` });
+    } else {
+      Object.defineProperty(out, name, { value, enumerable: true, writable: true, configurable: true });
+    }
+  }
+  return issues.length > before ? {} : out;
 }
 
 function checkName(name: string, value: string, issues: CacheKeyIssue[]): void {

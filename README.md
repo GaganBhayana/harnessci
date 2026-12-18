@@ -38,7 +38,7 @@ PRs with no new or changed test content, with only tests, with binary or copied 
 
 ## Cache keys
 
-Runs cost money, so results are cached. `cacheKey` hashes everything a run depends on into a `sha256:` key: the task's `id`, `prompt`, `setup`, `check` and `timeoutSec` (not `title` or `tags`), the full commit id its `repoRef` resolved to (a branch name moves), the config files under test, the harness name and version, and the model. The values are combined as canonical JSON (RFC 8785 style: sorted keys, no whitespace), so key order and formatting never change a key. Config files are a path-to-content map in any order; their contents are hashed byte for byte, so any edit, including whitespace, line endings (CRLF versus LF) or Unicode normalisation, gives a new key. Duplicate, absolute or `..` paths and invalid fields are reported as issues.
+Runs cost money, so results are cached. `cacheKey` hashes everything a run depends on into a `sha256:` key: the task's `id`, `prompt`, `setup`, `check` and `timeoutSec` (not `title` or `tags`), the full commit id its `repoRef` resolved to (a branch name moves), the config files under test, the harness name and version, the model, the runner settings that can change an outcome (max turns, per-run budget, tool allowlist) and the repeat number, so each of N repeats is cached as its own run. The values are combined as canonical JSON (RFC 8785 style: sorted keys, no whitespace), so key order and formatting never change a key. Config files are a path-to-content map in any order; their contents are hashed byte for byte, so any edit, including whitespace, line endings (CRLF versus LF) or Unicode normalisation, gives a new key. Duplicate, absolute or `..` paths and invalid fields are reported as issues.
 
 ## Transcripts
 
