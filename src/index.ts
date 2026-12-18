@@ -11,3 +11,4 @@ export * from './tasks/split.ts';
 export * from './transcripts/claude.ts';
 export * from './metrics.ts';
 export * from './stats/bootstrap.ts';
+export * from './report.ts';
