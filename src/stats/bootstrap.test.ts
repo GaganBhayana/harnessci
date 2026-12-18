@@ -333,6 +333,21 @@ test('same samples, options and seed give identical intervals; another seed diff
   assert.deepEqual(p1, p2);
 });
 
+test('intervals for a fixed seed match an independent reference, so they stay the same across versions', () => {
+  // Pinned from a separate Python implementation (mulberry32 with 32-bit masks, rejection sampling,
+  // base resampled before head, type 7 quantiles), not from this code. A change in the stream, the
+  // order of the samples or the quantile changes these numbers, and with them reports and cached
+  // results for the same runs and seed.
+  const options = { iterations: 1000, confidence: 0.9, seed: 2027 };
+  const base = [12.5, 9.1, 14.2, 11.8, 10.4, 13.3];
+  const head = [15.1, 13.9, 16.4, 12.2, 17.8, 14.6, 15.5];
+  const bounds = (result: BootstrapResult): number[] => [interval(result).lower, interval(result).upper];
+  assert.deepEqual(bounds(bootstrapPassRate({ passes: 7, runs: 10 }, options)), [0.5, 0.9]);
+  assert.deepEqual(bounds(bootstrapPassRateDiff({ passes: 7, runs: 10 }, { passes: 9, runs: 10 }, options)), [-0.09999999999999998, 0.5]);
+  assert.deepEqual(bounds(bootstrapMean(base, options)), [10.699166666666667, 13.016666666666666]);
+  assert.deepEqual(bounds(bootstrapMeanDiff(base, head, options)), [1.6183333333333327, 4.761904761904761]);
+});
+
 test('defaults are reported in the result and inputs are not changed', () => {
   const values = [5, 3, 9, 1];
   const r = interval(bootstrapMean(values));
