@@ -36,6 +36,16 @@ HarnessCI turns merged PRs that include tests into tasks. `splitDiff` takes the 
 
 PRs with no new or changed test content, with only tests, with binary or copied source files, or that move a file between a test and a source path are rejected with a reason, as are diffs with paths that leave the repository, touch `.git` or contain control or invisible formatting characters.
 
+`minePullRequests(client, repo, numbers, config)` turns merged PRs into candidate tasks through forge-core's GitHub client (`createGitHubRest`). For each PR number it reads the PR and its changed files, rebuilds the diff from GitHub's per-file patches (`pullRequestDiff`) and splits it. Each PR that qualifies gives three files in `harness/candidates/` (set `dir` to change it), which the task loader does not read, so nothing runs until a person reviews a candidate and moves it to `harness/tasks/`:
+
+- `pr-<n>.yml`, a task file: the prompt quotes the PR's title and description as untrusted text, `repoRef` is the PR's head commit, and the check command, `setup`, `timeoutSec` and extra tags come from the per-repo config (`{ check: { command, expectExit? }, setup?, timeoutSec?, tags?, isTest? }`); every task is tagged `mined`;
+- `pr-<n>.start.patch`, the start state to apply to `repoRef`;
+- `pr-<n>.check.patch`, the PR's tests.
+
+The PR's text can only ever land in the title and prompt: values are written double-quoted with escapes, or as a `|-` block indented under `prompt:`, and every file is read back with the task loader before it is returned. Hidden characters the loader refuses (controls, bidi overrides, tag characters) become U+FFFD, titles are cut to 200 characters and descriptions so the prompt stays under the 50,000 limit. Ids are `pr-<n>` and the files carry no dates, so mining again gives the same bytes. Open PRs, PRs GitHub cannot find, PRs whose file list is cut off or whose diff is too large for the API (no `patch`), mode-only changes and PRs that do not split are skipped with reasons; an auth, rate-limit or server error stops the run. GitHub does not list file modes, so added and removed files are written as `100644`.
+
+forge-core v0.1.0 cannot list a repository's PRs, tell merged from closed-unmerged PRs or read issues, so for now pass the numbers of merged PRs; listing and linked issues come with HC-013b.
+
 ## Cache keys
 
 Runs cost money, so results are cached. `cacheKey` hashes everything a run depends on into a `sha256:` key: the task's `id`, `prompt`, `setup`, `check` and `timeoutSec` (not `title` or `tags`), the full commit id its `repoRef` resolved to (a branch name moves), the config files under test, the harness name and version, the model, the runner settings that can change an outcome (max turns, per-run budget, tool allowlist) and the repeat number, so each of N repeats is cached as its own run. The values are combined as canonical JSON (RFC 8785 style: sorted keys, no whitespace), so key order and formatting never change a key. Config files are a path-to-content map in any order; their contents are hashed byte for byte, so any edit, including whitespace, line endings (CRLF versus LF) or Unicode normalisation, gives a new key. Duplicate, absolute or `..` paths and invalid fields are reported as issues.
