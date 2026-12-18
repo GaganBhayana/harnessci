@@ -68,7 +68,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Acceptance: snapshot tests for each verdict.
 
 ### HC-010 Result cache keys
-- Status: review
+- Status: review (PR #10)
 - Size: S
 - Depends on: HC-004
 - Goal: `src/cache/key.ts` stable hashes of (task, config files content, harness version, model) with canonical JSON.
