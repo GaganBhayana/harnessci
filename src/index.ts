@@ -1,6 +1,7 @@
 /** HarnessCI: You test your code. Now test your agent setup. */
 export const VERSION = '0.0.0';
 
+export * from './cache/key.ts';
 export * from './config/detect.ts';
 export * from './config/skill.ts';
 export * from './lint/skills.ts';
