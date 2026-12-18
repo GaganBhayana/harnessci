@@ -99,6 +99,18 @@ test('quantile interpolates linearly between order statistics (type 7)', () => {
   for (const p of [-0.1, 1.1, Number.NaN]) assert.throws(() => quantile(xs, p), RangeError);
 });
 
+test('quantile of finite values far apart, or next to an infinite value, is not NaN or Infinity', () => {
+  // high − low overflows to Infinity here, and 0 · Infinity is NaN at an exact order statistic.
+  assert.equal(quantile([-1e308, 1e308], 0), -1e308);
+  assert.equal(quantile([-1e308, 1e308], 0.5), 0);
+  assert.equal(quantile([-1e308, 1e308], 1), 1e308);
+  near(quantile([-1.7e308, 1.7e308], 0.25), -0.85e308, 1e293, 'quarter of a wide pair');
+  assert.equal(quantile([1, Infinity], 0), 1);
+  assert.equal(quantile([1, 2, Infinity], 0.5), 2);
+  assert.equal(quantile([-Infinity, 1], 0.5), -Infinity);
+  assert.equal(quantile([1, Infinity], 0.5), Infinity);
+});
+
 test('normalCdf matches known values in the centre and the tails', () => {
   assert.equal(normalCdf(0), 0.5);
   near(normalCdf(1.959963984540054), 0.975, 1e-15);

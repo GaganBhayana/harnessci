@@ -215,8 +215,12 @@ export function quantile(sorted: ArrayLike<number>, p: number): number {
   const low = sorted[below] as number;
   if (below === sorted.length - 1) return low;
   const high = sorted[below + 1] as number;
-  // Equal neighbours give exactly that value, also when they are infinite.
-  return low === high ? low : low + (h - below) * (high - low);
+  const fraction = h - below;
+  // An exact order statistic, or equal neighbours, give exactly that value, also when infinite.
+  if (fraction === 0 || low === high) return low;
+  const step = high - low;
+  // Neighbours more than ~1.8e308 apart (or one infinite) overflow the step; weight them instead.
+  return Number.isFinite(step) ? low + fraction * step : (1 - fraction) * low + fraction * high;
 }
 
 /** Validates the options, runs the resampling and turns the sorted statistics into an interval. */
