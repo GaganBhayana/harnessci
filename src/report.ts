@@ -1,7 +1,10 @@
 /**
  * The PR report: base config against PR config, as Markdown for a PR comment.
  *
- * {@link renderReport} pools every run of every task per side and compares them:
+ * {@link renderReport} pools the runs of every task per side and compares them. Each task counts
+ * with the same number of runs on both sides (its first min(base, PR) runs of each), and tasks run
+ * with one config only are left out of the comparison: otherwise a side that ran an easy task more
+ * often would look better although no task changed. The report says how many runs were left out.
  *
  * - **Verdict:** `improved` or `regressed` only when the change in pass rate is significant both
  *   ways HarnessCI measures it: the bootstrap interval of head − base excludes 0, and the
@@ -54,6 +57,8 @@ export interface Report {
   /** Interval of head − base pass rate; null with fewer than 2 runs on a side. */
   readonly passRateDiff: BootstrapInterval | null;
   readonly test: ProportionTest;
+  /** Runs left out of the comparison so that each task has as many runs on both sides. */
+  readonly leftOutRuns: number;
   readonly markdown: string;
 }
 
@@ -84,8 +89,14 @@ const ZWSP = '&#8203;';
 export function renderReport(input: ReportInput, options: BootstrapOptions = {}): ReportResult {
   const issues = inputIssues(input);
   if (issues.length > 0) return { ok: false, issues };
-  const baseRuns = input.tasks.flatMap((task) => task.base);
-  const headRuns = input.tasks.flatMap((task) => task.head);
+  const paired = input.tasks.filter((task) => task.base.length > 0 && task.head.length > 0);
+  if (paired.length === 0) return { ok: false, issues: [{ code: 'empty-sample', message: 'no task has runs with both configs' }] };
+  const balanced = (task: TaskComparison, side: 'base' | 'head'): readonly RunMetrics[] =>
+    task[side].slice(0, Math.min(task.base.length, task.head.length));
+  const baseRuns = paired.flatMap((task) => balanced(task, 'base'));
+  const headRuns = paired.flatMap((task) => balanced(task, 'head'));
+  const allRuns = input.tasks.reduce((total, task) => total + task.base.length + task.head.length, 0);
+  const leftOutRuns = allRuns - baseRuns.length - headRuns.length;
   const base = passCounts(baseRuns);
   const head = passCounts(headRuns);
   const diff = bootstrapPassRateDiff(base, head, options);
@@ -104,6 +115,7 @@ export function renderReport(input: ReportInput, options: BootstrapOptions = {})
     '',
     summaryLine(verdict, base, head, passRateDiff, tested.value, 1 - confidence),
     '',
+    ...(leftOutRuns > 0 ? [leftOutLine(leftOutRuns, input.tasks.length - paired.length), ''] : []),
     ...metricTable(labels, baseRuns, headRuns, base, head, passRateDiff, options),
     '',
     ...taskDetails(labels, input.tasks),
@@ -111,7 +123,7 @@ export function renderReport(input: ReportInput, options: BootstrapOptions = {})
     methodLine(confidence, options),
     '',
   ].join('\n');
-  return { ok: true, value: { verdict, base, head, passRateDiff, test: tested.value, markdown } };
+  return { ok: true, value: { verdict, base, head, passRateDiff, test: tested.value, leftOutRuns, markdown } };
 }
 
 /**
@@ -120,8 +132,10 @@ export function renderReport(input: ReportInput, options: BootstrapOptions = {})
  * entity-escaped, Markdown punctuation backslash-escaped, `@` and `#` are followed by a
  * zero-width space so they mention no one and reference no issue, and `://` and `www.` are
  * broken so nothing is auto-linked. Cut to `max` characters, with `…` when cut.
+ * @throws RangeError when `max` is not a whole number of at least 1 (a caller bug).
  */
 export function escapeText(text: string, max: number = MAX_TEXT_LENGTH): string {
+  if (!Number.isSafeInteger(max) || max < 1) throw new RangeError(`max must be a whole number of at least 1, got ${max}`);
   const flat = text.replace(BIDI, '').replace(INVISIBLE, ' ').replace(/\s+/g, ' ').trim();
   const chars = Array.from(flat);
   const cut = chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : flat;
@@ -239,10 +253,16 @@ function taskDetails(labels: { base: string; head: string }, tasks: readonly Tas
   ];
 }
 
+function leftOutLine(runs: number, oneSidedTasks: number): string {
+  const tasks = oneSidedTasks === 0 ? '' : ` (${oneSidedTasks} ${oneSidedTasks === 1 ? 'task was' : 'tasks were'} run with one config only)`;
+  return `${fixed(runs, 0)} ${runs === 1 ? 'run was' : 'runs were'} left out so that each task has as many runs with both configs${tasks}.`;
+}
+
 function methodLine(confidence: number, options: BootstrapOptions): string {
   const iterations = options.iterations ?? DEFAULT_ITERATIONS;
   const seed = options.seed ?? DEFAULT_SEED;
-  return `<sub>Differences are PR − base with ${percent(confidence)} percentile bootstrap intervals (${fixed(iterations, 0)} resamples, seed ${seed}); significance also needs a two-proportion z-test p below ${fixed(1 - confidence, 3)}. Runs are pooled across tasks and treated as independent.</sub>`;
+  const level = (confidence * 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return `<sub>Differences are PR − base with ${level}% percentile bootstrap intervals (${fixed(iterations, 0)} resamples, seed ${seed}); significance also needs a two-proportion z-test p below ${fixed(1 - confidence, 3)}. Each task counts with as many runs on both sides; runs are pooled across tasks and treated as independent.</sub>`;
 }
 
 function present(values: readonly (number | null)[]): number[] {

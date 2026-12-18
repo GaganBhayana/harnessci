@@ -179,6 +179,8 @@ test('escapeText flattens, escapes and cuts', () => {
   const long = escapeText('é'.repeat(MAX_TEXT_LENGTH + 5));
   assert.equal(long, `${'é'.repeat(MAX_TEXT_LENGTH - 1)}…`);
   assert.equal(escapeText('😀'.repeat(10), 4), '😀😀😀…');
+  assert.equal(escapeText('ab', 1), '…');
+  for (const max of [0, -5, 1.5, Number.NaN]) assert.throws(() => escapeText('hello', max), RangeError, String(max));
 });
 
 test('per-task details stop at MAX_TASK_ROWS and say how many are left out', () => {
@@ -194,6 +196,37 @@ test('a task run on one side only shows n/a as its change', () => {
   const md = report({ tasks: [task('both', runs(1, 2), runs(2, 2)), task('new-task', [], runs(2, 2))] }).markdown;
   assert.match(md, /\| new-task: Task new-task \| 0\/0 \| 2\/2 \| n\/a \|/);
   assert.match(md, /Per-task results \(2 tasks\)/);
+});
+
+test('each task counts with as many runs on both sides, so the task mix cannot make a verdict', () => {
+  // Every task behaves the same with both configs; the PR side only ran the easy task less often.
+  const fewer = report({ tasks: [task('easy', runs(20, 20), runs(4, 4)), task('hard', runs(0, 20), runs(0, 20))] });
+  assert.equal(fewer.verdict, 'no-significant-change');
+  assert.deepEqual([fewer.base, fewer.head], [{ passes: 4, runs: 24 }, { passes: 4, runs: 24 }]);
+  assert.equal(fewer.leftOutRuns, 16);
+  assert.match(fewer.markdown, /\n16 runs were left out so that each task has as many runs with both configs\.\n/);
+  assert.match(fewer.markdown, /\| easy: Task easy \| 20\/20 \| 4\/4 \| 0 pp \|/);
+  // A task run with one config only is left out of the comparison and named in the count.
+  const oneSided = report({ tasks: [task('easy', runs(20, 20), []), task('hard', runs(0, 5), runs(0, 20))] });
+  assert.equal(oneSided.verdict, 'no-significant-change');
+  assert.equal(oneSided.leftOutRuns, 35);
+  assert.match(oneSided.markdown, /35 runs were left out so that each task has as many runs with both configs \(1 task was run with one config only\)\./);
+  // Balanced input says nothing about left-out runs.
+  const even = report(suite([9, 10, 8], [4, 5, 3]));
+  assert.equal(even.leftOutRuns, 0);
+  assert.doesNotMatch(even.markdown, /left out/);
+});
+
+test('refuses a report when no task has runs with both configs', () => {
+  assert.deepEqual(issues({ tasks: [task('a', runs(1, 2), []), task('b', [], runs(1, 2))] }), [
+    { code: 'empty-sample', message: 'no task has runs with both configs' },
+  ]);
+});
+
+test('the method line keeps a fractional confidence level', () => {
+  const md = report(suite([9, 10, 8], [4, 5, 3]), { confidence: 0.975 }).markdown;
+  assert.match(md, /with 97\.5% percentile bootstrap intervals/);
+  assert.match(md, /p below 0\.025\./);
 });
 
 test('refuses reports without tasks, with duplicate ids or with an empty side', () => {

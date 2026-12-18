@@ -22,4 +22,4 @@
 
 </details>
 
-<sub>Differences are PR − base with 95% percentile bootstrap intervals (2,000 resamples, seed 1); significance also needs a two-proportion z-test p below 0.050. Runs are pooled across tasks and treated as independent.</sub>
+<sub>Differences are PR − base with 95% percentile bootstrap intervals (2,000 resamples, seed 1); significance also needs a two-proportion z-test p below 0.050. Each task counts with as many runs on both sides; runs are pooled across tasks and treated as independent.</sub>
