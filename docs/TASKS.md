@@ -61,7 +61,7 @@ Status values: `todo`, `review (PR #n)`, `done (PR #n)`, `blocked: <reason>`. Si
 - Acceptance: tests against hand-computed examples and determinism checks.
 
 ### HC-009 PR report renderer
-- Status: review (PR #11)
+- Status: done (PR #11)
 - Size: S
 - Depends on: HC-007, HC-008
 - Goal: `src/report.ts` renders the base-vs-PR table with intervals, a verdict (improved, regressed, no significant change) and per-task details.
