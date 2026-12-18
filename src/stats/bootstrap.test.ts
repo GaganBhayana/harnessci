@@ -78,6 +78,15 @@ test('nextInt is roughly uniform', () => {
   for (const count of counts) near(count, 10_000, 410, 'count');
 });
 
+test('nextInt has no modulo bias where plain modulo would show it', () => {
+  // bound 3 · 2^30: 2^32 mod bound = 2^30, so `x % bound` would put half the draws below 2^30
+  // instead of a third. 30,000 draws: SD of the count ≈ 82, so ±410 is 5 SD, far from 15,000.
+  const rng = createRng(DEFAULT_SEED);
+  let below = 0;
+  for (let i = 0; i < 30_000; i++) if (rng.nextInt(3 * 2 ** 30) < 2 ** 30) below++;
+  near(below, 10_000, 410, 'draws below 2^30');
+});
+
 test('createRng and nextInt refuse invalid seeds and bounds (programmer errors)', () => {
   for (const seed of [-1, 1.5, 2 ** 32, Number.NaN, Infinity]) assert.throws(() => createRng(seed), RangeError);
   const rng = createRng(0);
