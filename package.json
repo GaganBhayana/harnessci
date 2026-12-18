@@ -20,6 +20,9 @@
     "test": "node --test \"src/**/*.test.ts\"",
     "check": "npm run typecheck && npm test"
   },
+  "dependencies": {
+    "forge-core": "git+https://github.com/GaganBhayana/forge-core.git#v0.1.0"
+  },
   "devDependencies": {
     "@types/node": "^22.18.0",
     "typescript": "^5.9.0"

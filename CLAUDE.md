@@ -21,8 +21,19 @@ mkdir -p node_modules/@types
 for d in "$(npm root -g 2>/dev/null)/@types/node" /opt/npm-tools/node_modules/@types/node; do
   [ -e node_modules/@types/node ] || { [ -e "$d" ] && ln -s "$d" node_modules/@types/node; }
 done
+# forge-core is a Git dependency: build the tag pinned in package.json the way npm would,
+# again whenever the pin moves
+FORGE_CORE_TAG=v0.1.0
+[ "v$(node -p "require('./node_modules/forge-core/package.json').version" 2>/dev/null)" = "$FORGE_CORE_TAG" ] &&
+  [ -e node_modules/forge-core/dist ] || {
+  rm -rf node_modules/forge-core &&
+  git -c advice.detachedHead=false clone -q --depth 1 --branch "$FORGE_CORE_TAG" https://github.com/GaganBhayana/forge-core node_modules/forge-core &&
+  (cd node_modules/forge-core && tsc -p tsconfig.build.json)
+}
 tsc -p tsconfig.json && node --test "src/**/*.test.ts"
 ```
+
+Keep `FORGE_CORE_TAG` equal to the forge-core tag in `package.json` (a test checks). Code imports forge-core's built `dist/` (`import { ok } from 'forge-core'`), never its sources.
 
 Never commit `node_modules/`.
 
