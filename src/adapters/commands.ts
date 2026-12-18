@@ -1,0 +1,163 @@
+/**
+ * Steps of a run that are the same for every harness: the private home folder each run gets, the
+ * environment commands see, and the task's setup and check commands.
+ *
+ * Setup and check commands are shell commands from task files (see `src/tasks/model.ts`), so
+ * they run as `/bin/sh -c <command>` through the forge-core `Runner`: the command is one argument
+ * of the shell and nothing else is interpolated into it. They get only the allowlisted variables,
+ * `HOME` and `TMPDIR` pointing into the run's home folder, and never the model key.
+ */
+
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { ForgeError, err, ok, redactString, type Result } from 'forge-core';
+import { buildChildEnv, type RunOutput, type Runner } from 'forge-core/sandbox';
+import type { TaskCheck } from '../tasks/model.ts';
+import type { CheckRun } from './types.ts';
+
+/** Timeout for the setup and for the check when an adapter is not given one: ten minutes. */
+export const DEFAULT_COMMAND_TIMEOUT_MS = 600_000;
+/** Parent environment variables passed to the harness and to setup and check by default. */
+export const DEFAULT_ADAPTER_ENV_ALLOWLIST: readonly string[] = ['PATH'];
+/** Shell that runs setup and check commands. */
+export const TASK_SHELL = '/bin/sh';
+/** Most characters of output kept in a tail. */
+export const MAX_OUTPUT_TAIL = 4000;
+
+/** Names that look like they hold a secret; {@link checkEnvAllowlist} refuses them. */
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE|SESSION/i;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const RM_TREE = { recursive: true, force: true } as const;
+
+/** A run's private home folder, removed after the run. */
+export interface RunHome {
+  /** Absolute real path, set as `HOME`. */
+  readonly path: string;
+  /** A folder inside it, set as `TMPDIR`. */
+  readonly tmp: string;
+}
+
+/** Where and how a task command runs. */
+export interface CommandContext {
+  /** Create it without `inheritEnv`, so {@link CommandContext.env} is all the command sees. */
+  readonly runner: Runner;
+  /** The worktree folder. */
+  readonly cwd: string;
+  /** The command's whole environment, such as from {@link commandEnv}. */
+  readonly env: Readonly<Record<string, string>>;
+  readonly timeoutMs: number;
+}
+
+/**
+ * Throws a `TypeError` for an invalid variable name or one that looks like a secret (it contains
+ * `KEY`, `TOKEN`, `SECRET`, `PASSW`, `CREDENTIAL`, `AUTH`, `COOKIE` or `SESSION`), so an
+ * allowlist cannot pass a credential to the agent or to task commands.
+ */
+export function checkEnvAllowlist(names: readonly string[]): void {
+  if (!Array.isArray(names)) throw new TypeError('envAllowlist must be an array');
+  for (const name of names) {
+    if (typeof name !== 'string' || !ENV_NAME.test(name)) {
+      throw new TypeError(`invalid environment variable name: ${JSON.stringify(name)}`);
+    }
+    if (SECRET_NAME.test(name)) throw new TypeError(`${name} looks like a secret and cannot be allowlisted`);
+  }
+}
+
+/** The environment of setup and check: allowlisted names set in `parentEnv`, then `HOME` and `TMPDIR` from `home`. */
+export function commandEnv(
+  allowlist: readonly string[],
+  parentEnv: Readonly<Record<string, string | undefined>>,
+  home: RunHome,
+): Record<string, string> {
+  return buildChildEnv(allowlist, parentEnv, { HOME: home.path, TMPDIR: home.tmp });
+}
+
+/**
+ * Runs `work` with a fresh home folder made in `rootDir` and removes the folder afterwards, also
+ * when `work` throws (the error is thrown again). Fails with `UPSTREAM` when the folder cannot be
+ * made, or cannot be removed after a successful `work`.
+ */
+export async function withRunHome<T>(
+  rootDir: string,
+  work: (home: RunHome) => Promise<Result<T, ForgeError>>,
+): Promise<Result<T, ForgeError>> {
+  let path: string;
+  try {
+    path = await realpath(await mkdtemp(join(rootDir, 'harnessci-home-')));
+  } catch (error) {
+    return err(new ForgeError('UPSTREAM', `cannot create a home folder in ${rootDir}`, { cause: error }));
+  }
+  let outcome: Result<T, ForgeError>;
+  try {
+    const tmp = join(path, 'tmp');
+    await mkdir(tmp);
+    outcome = await work({ path, tmp });
+  } catch (error) {
+    await rm(path, RM_TREE).catch(() => undefined);
+    throw error;
+  }
+  try {
+    await rm(path, RM_TREE);
+  } catch (error) {
+    if (outcome.ok) return err(new ForgeError('UPSTREAM', `cannot remove the run's home folder ${path}`, { cause: error }));
+  }
+  return outcome;
+}
+
+/**
+ * Runs the task's setup command. Fails with `TIMEOUT` when it runs past the limit and `UPSTREAM`
+ * when it exits non-zero, with the end of its output in the error's details.
+ */
+export async function runSetup(context: CommandContext, command: string): Promise<Result<void, ForgeError>> {
+  const run = await runShell(context, command);
+  if (!run.ok) return run;
+  const details = { exitCode: run.value.exitCode, outputTail: outputTail(run.value) };
+  if (run.value.timedOut) {
+    return err(new ForgeError('TIMEOUT', `task setup timed out after ${context.timeoutMs} ms`, { details }));
+  }
+  if (run.value.exitCode !== 0) {
+    return err(new ForgeError('UPSTREAM', `task setup failed with exit code ${String(run.value.exitCode)}`, { details }));
+  }
+  return ok(undefined);
+}
+
+/** Runs the task's check command and compares its exit code with `check.expectExit`. */
+export async function runCheck(context: CommandContext, check: TaskCheck): Promise<Result<CheckRun, ForgeError>> {
+  const run = await runShell(context, check.command);
+  if (!run.ok) return run;
+  const { exitCode, timedOut, durationMs } = run.value;
+  const status = timedOut ? 'timeout' : exitCode === check.expectExit ? 'passed' : 'failed';
+  return ok({
+    status,
+    exitCode: timedOut ? null : exitCode,
+    expectExit: check.expectExit,
+    wallTimeMs: durationMs,
+    outputTail: outputTail(run.value),
+  });
+}
+
+/** The check of a run whose check did not run. */
+export function skippedCheck(check: TaskCheck): CheckRun {
+  return { status: 'skipped', exitCode: null, expectExit: check.expectExit, wallTimeMs: null, outputTail: '' };
+}
+
+/**
+ * The last `max` characters of `text` with token-shaped strings masked. Masking runs on a
+ * slightly longer tail first, so a token cut by the slice is still recognised.
+ */
+export function maskedTail(text: string, max = MAX_OUTPUT_TAIL): string {
+  const masked = redactString(text.slice(-(max + 512)));
+  return masked.length <= max ? masked : masked.slice(masked.length - max);
+}
+
+function runShell(context: CommandContext, command: string): Promise<Result<RunOutput, ForgeError>> {
+  if (typeof command !== 'string' || command.trim() === '') throw new TypeError('a task command must be a non-empty string');
+  return context.runner.run(TASK_SHELL, ['-c', command], { cwd: context.cwd, env: context.env, timeoutMs: context.timeoutMs });
+}
+
+/** Stdout then stderr, on a new line when stdout does not end with one. */
+function outputTail(output: RunOutput): string {
+  const { stdout, stderr } = output;
+  const gap = stdout !== '' && stderr !== '' && !stdout.endsWith('\n') ? '\n' : '';
+  return maskedTail(stdout + gap + stderr);
+}
