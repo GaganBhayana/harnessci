@@ -9,11 +9,18 @@
  * environment built here (allowlisted names plus {@link GIT_ENV}, nothing else) and a timeout.
  * Create the runner without `inheritEnv`, so this environment is all git sees. Repository hooks
  * and fsmonitor are turned off for every call, and system and global git config are not read.
+ *
+ * A worktree shares the clone's git folder with the run: its config, `info/attributes`, refs
+ * (branches, tags, the stash) and objects. A run that sets a filter driver there could make the
+ * next run's checkout execute a command, so the clone's `config` and `info/attributes` are put
+ * back as they were before each run. Refs and objects are not: branches, tags or stashes a run
+ * leaves are seen by later runs, and a run can read every commit the clone holds. Pass full
+ * commit ids, and use a clone without history the tasks should not see.
  */
 
-import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { ForgeError, err, ok, type ErrorCode, type Result } from 'forge-core';
 import type { RunOutput, Runner } from 'forge-core/sandbox';
 
@@ -33,6 +40,9 @@ export const GIT_ENV: Readonly<Record<string, string>> = {
 
 /** Passed before every git subcommand: no repository hooks, no fsmonitor daemon. */
 const GIT_FLAGS: readonly string[] = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
+
+/** Files in the clone's git folder that can make git run commands, put back after every run. */
+const GUARDED_FILES: readonly string[] = ['config', 'info/attributes'];
 
 /** Longest ref or config path accepted. */
 const MAX_REF_LENGTH = 256;
@@ -113,6 +123,8 @@ export async function withWorktree<T>(
 
   const commit = await resolveCommit(settings, spec.commit);
   if (!commit.ok) return commit;
+  const guarded = await snapshotGuardedFiles(settings);
+  if (!guarded.ok) return guarded;
   const runDir = await makeRunDir(settings.rootDir);
   if (!runDir.ok) return runDir;
   const tree = join(runDir.value, 'tree');
@@ -121,13 +133,16 @@ export async function withWorktree<T>(
   try {
     outcome = await prepareAndRun(settings, runDir.value, tree, commit.value, spec, work);
   } catch (error) {
+    await restoreGuardedFiles(guarded.value);
     await removeWorktree(settings, runDir.value, tree);
     throw error;
   }
+  const restored = await restoreGuardedFiles(guarded.value);
   const removed = await removeWorktree(settings, runDir.value, tree);
-  if (removed.ok) return outcome;
-  if (outcome.ok) return removed;
-  return err(withDetails(outcome.error, { cleanup: removed.error.message }));
+  const cleanup = !restored.ok ? restored : removed;
+  if (cleanup.ok) return outcome;
+  if (outcome.ok) return cleanup;
+  return err(withDetails(outcome.error, { cleanup: cleanup.error.message }));
 }
 
 async function prepareAndRun<T>(
@@ -237,6 +252,62 @@ async function resolveCommit(settings: Settings, ref: string): Promise<Result<st
   if (run.value.exitCode === 0 && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(id)) return ok(id);
   if (run.value.exitCode === 1) return err(new ForgeError('NOT_FOUND', `no commit named ${ref}`));
   return err(gitFailure('UPSTREAM', 'git rev-parse failed', run.value));
+}
+
+/** One guarded file of the clone and its bytes before the run (`undefined`: it did not exist). */
+interface GuardedFile {
+  readonly path: string;
+  readonly content: Buffer | undefined;
+}
+
+/** Reads the clone's {@link GUARDED_FILES} from its common git folder, before the worktree is added. */
+async function snapshotGuardedFiles(settings: Settings): Promise<Result<GuardedFile[], ForgeError>> {
+  const run = await git(settings, settings.repoDir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  if (!run.ok) return run;
+  const gitDir = run.value.stdout.trim();
+  if (run.value.exitCode !== 0 || !isAbsolute(gitDir)) return err(gitFailure('UPSTREAM', 'cannot find the clone\'s git folder', run.value));
+  try {
+    const files: GuardedFile[] = [];
+    for (const name of GUARDED_FILES) {
+      const path = join(gitDir, name);
+      const kind = await entryKind(path);
+      // A link or folder there is the owner's own setup; it is left alone.
+      if (kind === 'file' || kind === 'missing') files.push({ path, content: kind === 'file' ? await readFile(path) : undefined });
+    }
+    return ok(files);
+  } catch (error) {
+    return err(new ForgeError('UPSTREAM', 'cannot read the clone\'s git config', { cause: error }));
+  }
+}
+
+/**
+ * Puts each guarded file back as it was before the run. A changed file, or a link or folder put
+ * in its place or its folder's, is removed and the old bytes written anew, so nothing outside the
+ * git folder is read, written or deleted through a link.
+ */
+async function restoreGuardedFiles(files: readonly GuardedFile[]): Promise<Result<void, ForgeError>> {
+  try {
+    for (const file of files) {
+      const parent = dirname(file.path);
+      const parentKind = await entryKind(parent);
+      if (parentKind === 'missing' && file.content === undefined) continue;
+      if (parentKind === 'link' || parentKind === 'file') await rm(parent);
+      if (parentKind !== 'dir') {
+        if (file.content !== undefined) await mkdir(parent);
+      } else if (await isUnchanged(file)) continue;
+      await rm(file.path, { recursive: true, force: true });
+      if (file.content !== undefined) await writeFile(file.path, file.content, { flag: 'wx' });
+    }
+    return ok(undefined);
+  } catch (error) {
+    return err(new ForgeError('UPSTREAM', 'cannot restore the clone\'s git config after the run', { cause: error }));
+  }
+}
+
+async function isUnchanged(file: GuardedFile): Promise<boolean> {
+  const kind = await entryKind(file.path);
+  if (file.content === undefined) return kind === 'missing';
+  return kind === 'file' && (await readFile(file.path)).equals(file.content);
 }
 
 async function makeRunDir(rootDir: string): Promise<Result<string, ForgeError>> {

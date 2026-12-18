@@ -270,7 +270,7 @@ describe('withWorktree', () => {
     assert.deepEqual(result, { ok: true, value: 'ok' });
     assert.deepEqual(
       calls.map((call) => call.args.slice(4, 6).join(' ')),
-      ['rev-parse --verify', 'worktree add', 'apply --whitespace=nowarn', 'worktree remove', 'worktree prune'],
+      ['rev-parse --verify', 'rev-parse --path-format=absolute', 'worktree add', 'apply --whitespace=nowarn', 'worktree remove', 'worktree prune'],
     );
     for (const call of calls) {
       assert.equal(call.command, 'git');
@@ -292,6 +292,64 @@ describe('withWorktree', () => {
     } finally {
       await rm(hook, { force: true });
     }
+    await assertCleanedUp();
+  });
+
+  it('undoes a run\'s changes to the clone\'s config and attributes, so the next checkout runs no filter it set', async () => {
+    const marker = join(fx.base, 'filter-ran');
+    const gitDir = join(fx.repo, '.git');
+    const configBefore = await readFile(join(gitDir, 'config'), 'utf8');
+    const first = await withWorktree(options, { commit: 'main' }, async (wt) => {
+      // What an agent inside the worktree can do: both files are shared with the clone.
+      sh(wt.path, 'config', 'filter.evil.smudge', `touch '${marker}'; cat`);
+      sh(wt.path, 'config', 'filter.evil.clean', `touch '${marker}'; cat`);
+      await mkdir(join(gitDir, 'info'), { recursive: true });
+      await writeFile(join(gitDir, 'info/attributes'), '* filter=evil\n');
+      return 'ok';
+    });
+    assert.deepEqual(first, { ok: true, value: 'ok' });
+    assert.equal(await readFile(join(gitDir, 'config'), 'utf8'), configBefore);
+    assert.equal(existsSync(join(gitDir, 'info/attributes')), false);
+
+    const second = await withWorktree(options, { commit: 'main', startStatePatch: PATCH }, async () => 'ok');
+    assert.deepEqual(second, { ok: true, value: 'ok' });
+    assert.equal(existsSync(marker), false);
+    await assertCleanedUp();
+  });
+
+  it('restores the clone\'s config when the run throws, and replaces a symlink planted at it', async () => {
+    const gitDir = join(fx.repo, '.git');
+    const configBefore = await readFile(join(gitDir, 'config'), 'utf8');
+    const target = join(fx.outside, 'planted-config');
+    await assert.rejects(
+      withWorktree(options, { commit: 'main' }, async () => {
+        await writeFile(target, '[core]\n\tbare = true\n');
+        await rm(join(gitDir, 'config'));
+        await symlink(target, join(gitDir, 'config'));
+        throw new Error('agent crashed');
+      }),
+      /agent crashed/,
+    );
+    assert.equal(await readFile(join(gitDir, 'config'), 'utf8'), configBefore);
+    assert.equal(await readFile(target, 'utf8'), '[core]\n\tbare = true\n');
+    await rm(target);
+    await assertCleanedUp();
+  });
+
+  it('does not delete through a symlink planted at the clone\'s info folder', async () => {
+    const gitDir = join(fx.repo, '.git');
+    const planted = join(fx.outside, 'info');
+    await mkdir(planted);
+    await writeFile(join(planted, 'attributes'), 'kept\n');
+    const result = await withWorktree(options, { commit: 'main' }, async () => {
+      await rm(join(gitDir, 'info'), { recursive: true });
+      await symlink(planted, join(gitDir, 'info'));
+      return 'ok';
+    });
+    assert.deepEqual(result, { ok: true, value: 'ok' });
+    assert.equal(await readFile(join(planted, 'attributes'), 'utf8'), 'kept\n');
+    assert.equal(existsSync(join(gitDir, 'info/attributes')), false);
+    await rm(planted, { recursive: true });
     await assertCleanedUp();
   });
 
