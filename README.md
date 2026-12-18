@@ -36,6 +36,10 @@ HarnessCI turns merged PRs that include tests into tasks. `splitDiff` takes the 
 
 PRs with no new or changed test content, with only tests, with binary or copied source files, or that move a file between a test and a source path are rejected with a reason, as are diffs with paths that leave the repository, touch `.git` or contain control or invisible formatting characters.
 
+## Cache keys
+
+Runs cost money, so results are cached. `cacheKey` hashes everything a run depends on into a `sha256:` key: the task's `id`, `prompt`, `setup`, `check` and `timeoutSec` (not `title` or `tags`), the full commit id its `repoRef` resolved to (a branch name moves), the config files under test, the harness name and version, the model, the runner settings that can change an outcome (max turns, per-run budget, tool allowlist) and the repeat number, so each of N repeats is cached as its own run. The values are combined as canonical JSON (RFC 8785 style: sorted keys, no whitespace), so key order and formatting never change a key. Config files are a path-to-content map in any order; their contents are hashed byte for byte, so any edit, including whitespace, line endings (CRLF versus LF) or Unicode normalisation, gives a new key. Duplicate, absolute or `..` paths and invalid fields are reported as issues.
+
 ## Transcripts
 
 `parseClaudeTranscript` reads Claude Code's `claude -p --output-format stream-json --verbose` output and returns typed events (init, assistant text, thinking, tool calls with their inputs, tool results, per-message usage, the final result) and a summary: tokens (input, output, cache read and creation), cost, turns, duration, tool calls by name, tool errors and skills invoked through the `Skill` tool. Token totals come from the `result` line when there is one, otherwise from the assistant messages, counting each message once even though Claude Code repeats its usage on every content-block line. Blank lines are skipped and malformed lines or unknown types are reported with their line number; a run with no `result` line is flagged as unfinished. Input over 64 MiB or 200,000 lines is rejected.
