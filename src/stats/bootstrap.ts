@@ -118,7 +118,10 @@ export const DEFAULT_ITERATIONS = 10_000;
 export const DEFAULT_CONFIDENCE = 0.95;
 /** Most bootstrap resamples accepted. */
 export const MAX_ITERATIONS = 1_000_000;
-/** Most random draws one bootstrap may make: iterations × (total runs or values). */
+/**
+ * Most random draws one bootstrap may make: iterations × (total runs or values). A call at the cap
+ * takes a few seconds; more is refused as `too-much-work` before resampling.
+ */
 export const MAX_DRAWS = 100_000_000;
 
 const TWO_32 = 2 ** 32;
@@ -314,7 +317,7 @@ function mean(values: readonly number[]): number {
 /**
  * Complementary error function. For |x| < 1, 1 − erf(x) with the series
  * erf(x) = 2/√π · e^(−x²) · Σ 2^n x^(2n+1) / (1·3·…·(2n+1)), whose terms are all positive; from 1
- * on (under 200 steps), the continued fraction erfc(x) = e^(−x²)/√π · 1/(x + (1/2)/(x + 1/(x + (3/2)/(x + …)))),
+ * on (under 300 steps, most just above 1), the continued fraction erfc(x) = e^(−x²)/√π · 1/(x + (1/2)/(x + 1/(x + (3/2)/(x + …)))),
  * evaluated with the modified Lentz method. erfc(−x) = 2 − erfc(x).
  */
 function erfc(x: number): number {
