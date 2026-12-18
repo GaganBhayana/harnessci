@@ -15,7 +15,7 @@
  * - **Determinism:** the same samples, options and seed give the same interval, bit for bit.
  * - **Two-proportion test:** the pooled z-test, z = (p̂_head − p̂_base) / √(p̄(1 − p̄)(1/n_base +
  *   1/n_head)) with p̄ the pooled pass rate, and the two-sided p-value 2(1 − Φ(|z|)), computed
- *   as erfc(|z| / √2) so tiny p-values keep their precision.
+ *   from the upper tail directly so tiny p-values keep their precision.
  *
  * Runs are treated as independent draws; runs of the same task are not grouped (no stratified
  * bootstrap), which widens intervals when tasks differ a lot, erring towards "no significant
@@ -192,17 +192,19 @@ export function twoProportionTest(base: PassCounts, head: PassCounts): Proportio
   const standardError = Math.sqrt(pooledRate * (1 - pooledRate) * (1 / base.runs + 1 / head.runs));
   const z = standardError === 0 ? 0 : difference / standardError;
   const smallSample = Math.min(base.runs, head.runs) * Math.min(pooledRate, 1 - pooledRate) < 5;
-  return { ok: true, value: { baseRate, headRate, difference, pooledRate, standardError, z, pValue: erfc(Math.abs(z) * Math.SQRT1_2), smallSample } };
+  return { ok: true, value: { baseRate, headRate, difference, pooledRate, standardError, z, pValue: 2 * upperTail(Math.abs(z)), smallSample } };
 }
 
 /**
- * Standard normal cumulative distribution function Φ(z) = erfc(−z / √2) / 2, accurate to about
- * 1e-14 relative error, also far into the lower tail (Φ(−38) ≈ 2.9e-316).
+ * Standard normal cumulative distribution function Φ(z), accurate to about 3e-15 relative error
+ * wherever Φ(z) is a normal double, so also far into the lower tail (Φ(−37.5) ≈ 4.6e-308). Below
+ * about z = −37.5 the result is subnormal and keeps fewer digits (Φ(−38) ≈ 2.9e-316 to about 9);
+ * from about z = −38.5 it is 0.
  * @throws RangeError when `z` is NaN.
  */
 export function normalCdf(z: number): number {
   if (Number.isNaN(z)) throw new RangeError('z must be a number');
-  return erfc(-z * Math.SQRT1_2) / 2;
+  return z <= 0 ? upperTail(-z) : 1 - upperTail(z);
 }
 
 /**
@@ -315,15 +317,18 @@ function mean(values: readonly number[]): number {
 }
 
 /**
- * Complementary error function. For |x| < 1, 1 − erf(x) with the series
- * erf(x) = 2/√π · e^(−x²) · Σ 2^n x^(2n+1) / (1·3·…·(2n+1)), whose terms are all positive; from 1
- * on (under 300 steps, most just above 1), the continued fraction erfc(x) = e^(−x²)/√π · 1/(x + (1/2)/(x + 1/(x + (3/2)/(x + …)))),
- * evaluated with the modified Lentz method. erfc(−x) = 2 − erfc(x).
+ * Upper tail 1 − Φ(t) = erfc(x) / 2 of the standard normal for t ≥ 0, with x = t / √2. Below
+ * x = 1 it is (1 − erf(x)) / 2 with the series erf(x) = 2/√π · e^(−x²) · Σ 2^n x^(2n+1) /
+ * (1·3·…·(2n+1)), whose terms are all positive. From x = 1 on it is e^(−t²/2) / (2√π · F(x)),
+ * where F(x) = x + (1/2)/(x + 1/(x + (3/2)/(x + …))) is the continued fraction of
+ * e^(−x²) / (√π · erfc(x)), evaluated with the modified Lentz method in under 300 steps (most
+ * just above 1). e^(−t²/2) comes from t, not from x², so rounding x and x² does not cost
+ * relative precision growing with t² (1e-13 at t = 37 when computed as e^(−x²)).
  */
-function erfc(x: number): number {
-  if (x < 0) return 2 - erfc(-x);
-  if (x === Infinity) return 0;
-  if (x < 1) return 1 - erfSeries(x);
+function upperTail(t: number): number {
+  if (t > 40) return 0; // 1 − Φ(40) ≈ 3.7e-350 is below the smallest double
+  const x = t * Math.SQRT1_2;
+  if (x < 1) return (1 - erfSeries(x)) / 2;
   const tiny = 1e-300;
   let f = x;
   let c = x;
@@ -338,7 +343,17 @@ function erfc(x: number): number {
     f *= delta;
     if (Math.abs(delta - 1) < 1e-16) break;
   }
-  return Math.exp(-x * x) / (Math.sqrt(Math.PI) * f);
+  return expHalfSquare(t) / (2 * Math.sqrt(Math.PI) * f);
+}
+
+/**
+ * e^(−t²/2) for t ≥ 0, with t split as high + low, high a multiple of 1/64, so high² is exact and
+ * e^(−t²/2) = e^(−high²/2) · e^(−low · (t + high) / 2) loses no precision to rounding t².
+ */
+function expHalfSquare(t: number): number {
+  const high = Math.round(t * 64) / 64;
+  const low = t - high;
+  return Math.exp((-high * high) / 2) * Math.exp((-low * (t + high)) / 2);
 }
 
 function erfSeries(x: number): number {

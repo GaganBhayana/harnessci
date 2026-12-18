@@ -126,11 +126,29 @@ test('normalCdf matches known values in the centre and the tails', () => {
   near(normalCdf(-1.959963984540054), 0.025, 1e-16);
   // Deep lower tail keeps its relative precision (scipy.special.ndtr(-8) = 6.22096057427174e-16).
   near(normalCdf(-8) / 6.22096057427174e-16, 1, 1e-13, 'relative Φ(−8)');
-  near(normalCdf(-20) / 2.7536241186061556e-89, 1, 1e-13, 'relative Φ(−20)');
   assert.equal(normalCdf(-Infinity), 0);
   assert.equal(normalCdf(Infinity), 1);
   for (const z of [0.1, 0.7, 1.3, 2.5, 4]) near(normalCdf(z) + normalCdf(-z), 1, 1e-15, `symmetry at ${z}`);
   assert.throws(() => normalCdf(Number.NaN), RangeError);
+});
+
+test('normalCdf keeps about 15 digits deep in the lower tail, where e^(−x²) used to lose them', () => {
+  // References from 60-digit decimal arithmetic on the exact doubles (series and continued
+  // fraction). Computing e^(−x²) from the rounded x = z/√2 and its rounded square costs relative
+  // precision growing with z² (2.8e-14 at −20, 1.1e-13 at −37; scipy's ndtr has the same error).
+  const reference: [number, number][] = [
+    [-20, 2.7536241186062337e-89],
+    [-20.5, 1.0764673258790961e-93],
+    [-30, 4.9067139271481872e-198],
+    [-35.25, 1.7154716480437871e-272],
+    [-37, 5.7255712225245771e-300],
+    [-37.5, 4.6053530095819552e-308],
+  ];
+  for (const [z, expected] of reference) near(normalCdf(z) / expected, 1, 1e-14, `relative Φ(${z})`);
+  // Φ(−38) is subnormal and keeps about 9 digits; far beyond, the tails are exactly 0 and 1.
+  near(normalCdf(-38) / 2.8854283600688e-316, 1, 1e-8, 'relative Φ(−38)');
+  assert.equal(normalCdf(-1e307), 0);
+  assert.equal(normalCdf(1e307), 1);
 });
 
 // --- Two-proportion test ------------------------------------------------------------------------
@@ -189,6 +207,13 @@ test('two-proportion z-test with one run each: a number, flagged as a small samp
   near(t.z, Math.SQRT2, 1e-15);
   near(t.pValue, 0.15729920705028516, 1e-15);
   assert.equal(t.smallSample, true);
+});
+
+test('two-proportion z-test keeps the precision of a tiny p-value', () => {
+  // 200/200 → 0/200: p̄ = 0.5, SE = √(0.25 · 2/200) = 0.05, z = −20, p = 2Φ(−20) (60-digit reference).
+  const t = tested(twoProportionTest({ passes: 200, runs: 200 }, { passes: 0, runs: 200 }));
+  assert.equal(t.z, -20);
+  near(t.pValue / 5.5072482372124675e-89, 1, 1e-14, 'relative p-value');
 });
 
 test('two-proportion z-test with a huge difference gives a tiny p-value, not NaN', () => {
