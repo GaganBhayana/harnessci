@@ -18,8 +18,12 @@
  *   from the upper tail directly so tiny p-values keep their precision.
  *
  * Runs are treated as independent draws; runs of the same task are not grouped (no stratified
- * bootstrap), which widens intervals when tasks differ a lot, erring towards "no significant
- * change". With few runs both methods are optimistic: a percentile interval of a sample with no
+ * bootstrap). With the same number of runs per task in base and head this widens intervals when
+ * tasks differ a lot, erring towards "no significant change". With unequal counts (a dropped run,
+ * a task only one side ran) the task mix alone shows up as a difference: a task that always passes
+ * run 10 times in base and twice in head, and one that always fails run twice in base and 10 times
+ * in head, give 10/12 → 2/12 with p ≈ 0.001 although no task changed. Callers should compare
+ * equal run counts per task. With few runs both methods are optimistic: a percentile interval of a sample with no
  * spread has no width, and the z-test needs about five expected passes and failures per group
  * ({@link ProportionTest.smallSample}). Never read a verdict from a handful of runs.
  *
