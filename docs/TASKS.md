@@ -93,11 +93,18 @@ Tasks that need forge-core list it as an external dependency: they wait until fo
 - Acceptance: tests with a fake `claude` executable script that prints a recorded stream-JSON transcript: pass, check failure, timeout, a malformed transcript and that the model key is the only secret passed.
 
 ### HC-013 Task miner over GitHub PR history
-- Status: todo
+- Status: done (PR #13)
 - Size: M
 - Depends on: HC-004, HC-005; external: forge-core v0.1.0 tag
-- Goal: `src/tasks/mine.ts` lists merged PRs through forge-core's GitHub client, keeps ones that change both tests and source (HC-005), and writes candidate tasks (goal from the PR title, body and linked issue as untrusted text, start state, check command from a per-repo config) as YAML for a human to review; it never runs anything itself.
+- Goal: `src/tasks/mine.ts` reads merged PRs through forge-core's GitHub client, keeps ones that change both tests and source (HC-005), and writes candidate tasks (goal from the PR title and body as untrusted text, start state, check command from a per-repo config) as YAML for a human to review; it never runs anything itself. Split: forge-core v0.1.0 cannot list a repository's PRs, tell merged from closed PRs or read an issue, so this part mines the PR numbers it is given and HC-013b adds listing and linked issues.
 - Acceptance: tests with forge-core's fake HTTP client and diff fixtures: a qualifying PR, test-only and source-only PRs skipped, a PR body with hostile text kept as plain data, and stable task ids across re-runs.
+
+### HC-013b List merged PRs and read linked issues for the miner
+- Status: todo
+- Size: S
+- Depends on: HC-013; external: a forge-core release whose GitHub client lists a repository's pull requests with `merged_at` and reads an issue
+- Goal: `minePullRequests` can list the repository's merged PRs itself (newest first, up to a limit, skipping closed-unmerged ones) instead of taking numbers, and adds the text of issues the PR body closes (`Fixes #n`, `Closes #n`, same repository only) to the prompt as untrusted text, cut to a limit. Move the forge-core pin to that release.
+- Acceptance: tests with forge-core's fake HTTP client: closed-unmerged PRs skipped, the limit honoured across pages, a linked issue's text quoted in the prompt, an issue in another repository or one that cannot be read left out, and a hostile issue body kept as plain data.
 
 ### HC-014 Cache store
 - Status: todo
