@@ -16,7 +16,7 @@ import { loadTasks, parseTask } from './model.ts';
 const fixtures = join(import.meta.dirname, '../../test/fixtures/mining');
 const readJson = <T>(name: string): T => JSON.parse(readFileSync(join(fixtures, name), 'utf8')) as T;
 const qualifyingFiles = readJson<PullRequestFile[]>('qualifying.files.json');
-const trees = readJson<{ head: Record<string, string>; start: Record<string, string> }>('qualifying.trees.json');
+const trees = readJson<{ base: Record<string, string>; start: Record<string, string> }>('qualifying.trees.json');
 const hostileBody = readFileSync(join(fixtures, 'hostile-body.md'), 'utf8');
 
 const repo = { owner: 'acme', repo: 'dates' };
@@ -76,7 +76,7 @@ test('minePullRequests: a PR that changes tests and source becomes a task file a
   assert.deepEqual(parsed.value, mined.task);
   assert.equal(mined.task.id, 'pr-7');
   assert.equal(mined.task.title, 'Keep the UTC offset in parseDate');
-  assert.equal(mined.task.repoRef, sha(7));
+  assert.equal(mined.task.repoRef, sha(0));
   assert.equal(mined.task.setup, 'npm ci');
   assert.deepEqual(mined.task.check, { command: 'npm test', expectExit: 0 });
   assert.equal(mined.task.timeoutSec, 900);
@@ -90,13 +90,14 @@ test('minePullRequests: a PR that changes tests and source becomes a task file a
   assert.doesNotMatch(mined.testPatch, /^diff --git a\/src\//m);
 });
 
-test('mineTask: the start-state patch turns the head tree into the merge base plus the tests (git apply)', () => {
+test('mineTask: the start-state patch turns the base tree into the base plus the tests (git apply)', () => {
   const mined = mineTask(repo, pullRequest(7), qualifyingFiles, config);
   assert.ok(mined.ok, JSON.stringify(mined));
+  assert.doesNotMatch(mined.value.startStatePatch, /^diff --git a\/src\//m);
   const dir = mkdtempSync(join(tmpdir(), 'harnessci-mine-'));
   try {
     const work = join(dir, 'work');
-    for (const [path, text] of Object.entries(trees.head)) {
+    for (const [path, text] of Object.entries(trees.base)) {
       mkdirSync(dirname(join(work, path)), { recursive: true });
       writeFileSync(join(work, path), text);
     }
@@ -170,7 +171,7 @@ test('minePullRequests: a hostile PR title and body stay plain data in the task 
   assert.ok(parsed.ok, JSON.stringify(parsed));
   // Nothing in the PR text set a field: they come from the config and the PR's number and head.
   assert.equal(parsed.value.id, 'pr-8');
-  assert.equal(parsed.value.repoRef, sha(8));
+  assert.equal(parsed.value.repoRef, sha(0));
   assert.deepEqual(parsed.value.check, { command: 'npm test', expectExit: 0 });
   assert.deepEqual(parsed.value.tags, ['mined', 'dates']);
   assert.equal(parsed.value.title, 'Fix id: owned "x" \\ \uFFFD\uFFFD #1 @admin');
@@ -210,7 +211,7 @@ test('mined task files load once moved into harness/tasks', () => {
   assert.deepEqual(loadTasks(mined.map((result) => (result.ok ? result.value.files[0] : undefined)).filter((f) => f !== undefined)), { ok: true, value: [] });
 });
 
-test('mineTask: an empty title and body, an overlong body, a custom folder and a bad head commit', () => {
+test('mineTask: an empty title and body, an overlong body, a custom folder and a bad base commit', () => {
   const plain = mineTask(repo, pullRequest(21, { title: ' \n ', body: null }), qualifyingFiles, config, { dir: 'mined/' });
   assert.ok(plain.ok);
   assert.equal(plain.value.task.title, 'Pull request #21');
@@ -225,9 +226,9 @@ test('mineTask: an empty title and body, an overlong body, a custom folder and a
   assert.match(long.value.task.prompt, /\[description cut at \d+ characters\]$/);
   assert.ok(parseTask(long.value.files[0]?.text ?? '', 'x.yml').ok);
 
-  for (const head of ['abc123', `-${'a'.repeat(39)}`, 'A'.repeat(40)]) {
-    const bad = mineTask(repo, pullRequest(23, { head: { ref: 'x', sha: head, repo: null } }), qualifyingFiles, config);
-    assert.deepEqual(bad, { ok: false, issues: [{ code: 'invalid-head', message: 'the head commit is not a full commit id' }] });
+  for (const base of ['abc123', `-${'a'.repeat(39)}`, 'A'.repeat(40)]) {
+    const bad = mineTask(repo, pullRequest(23, { base: { ref: 'main', sha: base } }), qualifyingFiles, config);
+    assert.deepEqual(bad, { ok: false, issues: [{ code: 'invalid-base', message: 'the base commit is not a full commit id' }] });
   }
 });
 
@@ -243,6 +244,58 @@ test('minePullRequests: an invalid config is INVALID_INPUT before any request; b
   assert.ok(checkConfig({ check: { command: 'npm test -- --grep "a b"\nnpm run lint' } }).ok);
   await assert.rejects(minePullRequests(client(http), repo, [0], config), RangeError);
   await assert.rejects(minePullRequests(client(http), repo, [1.5], config), RangeError);
+});
+
+test('mineTask: the run starts from the base, so the fix is not in its git history (real git)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'harnessci-mine-git-'));
+  const dir = join(root, 'repo');
+  const git = (...args: string[]): string =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: dir, encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '' } });
+  try {
+    mkdirSync(dir);
+    git('init', '-q');
+    writeFileSync(join(dir, 'add.js'), 'export const add = (a, b) => a - b;\n');
+    mkdirSync(join(dir, 'test'));
+    writeFileSync(join(dir, 'test', 'add.test.js'), "test('zero', () => equal(add(0, 0), 0));\n");
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD').trim();
+    writeFileSync(join(dir, 'add.js'), 'export const add = (a, b) => a + b;\n');
+    writeFileSync(join(dir, 'test', 'add.test.js'), "test('zero', () => equal(add(0, 0), 0));\ntest('adds', () => equal(add(2, 3), 5));\n");
+    git('commit', '-qam', 'fix add');
+    const head = git('rev-parse', 'HEAD').trim();
+    const files: PullRequestFile[] = ['add.js', 'test/add.test.js'].map((filename) => {
+      const diff = git('diff', base, head, '--', filename);
+      return { filename, status: 'modified', additions: 1, deletions: filename === 'add.js' ? 1 : 0, changes: 1, patch: diff.slice(diff.indexOf('@@')) };
+    });
+    const mined = mineTask(repo, pullRequest(30, { head: { ref: 'fix', sha: head, repo: null }, base: { ref: 'main', sha: base } }), files, config);
+    assert.ok(mined.ok, JSON.stringify(mined));
+    assert.equal(mined.value.task.repoRef, base);
+
+    git('checkout', '-q', '--detach', mined.value.task.repoRef);
+    writeFileSync(join(root, 'start.patch'), mined.value.startStatePatch);
+    git('apply', join(root, 'start.patch'));
+    assert.equal(readFileSync(join(dir, 'test', 'add.test.js'), 'utf8'), "test('zero', () => equal(add(0, 0), 0));\ntest('adds', () => equal(add(2, 3), 5));\n");
+    // Nothing the run can do with git brings the fix back: it is neither in HEAD nor in the working tree's diff.
+    git('checkout', '--', '.');
+    assert.equal(readFileSync(join(dir, 'add.js'), 'utf8'), 'export const add = (a, b) => a - b;\n');
+    assert.throws(() => git('merge-base', '--is-ancestor', head, 'HEAD'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('mineTask: binary and empty test files are skipped, since GitHub sends no data to apply', () => {
+  const fixture = { filename: 'test/fixtures/logo.png', status: 'added', additions: 0, deletions: 0, changes: 0 };
+  const mined = mineTask(repo, pullRequest(31), [...qualifyingFiles, fixture], config);
+  assert.deepEqual(mined, {
+    ok: false,
+    issues: [{ code: 'binary-test', path: 'test/fixtures/logo.png', message: 'GitHub sends no data for binary or empty test files, so the tests cannot be applied to the base' }],
+  });
+  // An empty file looks the same, and must not count as the tests a source change is checked against.
+  const empty = { filename: 'test/__init__.py', status: 'added', additions: 0, deletions: 0, changes: 0 };
+  const onlyEmpty = mineTask(repo, pullRequest(32), [...sourceFiles, empty], config);
+  assert.deepEqual(onlyEmpty.ok ? [] : onlyEmpty.issues.map((issue) => `${issue.code} ${issue.path}`), ['binary-test test/__init__.py']);
 });
 
 function readTree(root: string, prefix = ''): Record<string, string> {

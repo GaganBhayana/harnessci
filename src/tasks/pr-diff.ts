@@ -7,7 +7,7 @@
  *
  * What the API does not say is filled in conservatively:
  * - file modes are not listed, so added and removed files are written as `100644`; an executable
- *   that a PR adds becomes a plain file in the start state;
+ *   that a PR adds (a test script, say) is a plain file when the patch is applied;
  * - `patch` is missing for binary files and for diffs GitHub finds too large. A file with no patch
  *   and no changed lines (other than a pure rename) is written as binary, so a binary source file
  *   rejects the PR in {@link splitDiff}; a file with changed lines but no patch rejects it here;

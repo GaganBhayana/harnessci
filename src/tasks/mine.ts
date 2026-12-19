@@ -7,10 +7,18 @@
  *
  * - `<dir>/pr-<n>.yml`: a task file in the `harness/tasks/` format. The prompt quotes the PR's
  *   title and description as untrusted text; the check command, setup, timeout and tags come from
- *   the per-repo {@link MineConfig}; `repoRef` is the PR's head commit.
- * - `<dir>/pr-<n>.start.patch`: the start state, applied to `repoRef` (the head commit with the
- *   source half undone, which is the PR's merge base plus its tests).
+ *   the per-repo {@link MineConfig}; `repoRef` is the PR's base commit (`base.sha`).
+ * - `<dir>/pr-<n>.start.patch`: the start state, applied to `repoRef`: the PR's tests and nothing
+ *   of its source change.
  * - `<dir>/pr-<n>.check.patch`: the tests the PR added or changed, to apply again before the check.
+ *
+ * The start state is built forwards from the base, not by undoing the source half on the PR's head:
+ * a head commit holds the fix, so `git diff` or `git checkout -- .` in the run would give the agent
+ * the answer, and after a squash or rebase merge the head is not on the default branch, so a
+ * plain clone does not have it. GitHub's `base.sha` is usually the merge base the files are
+ * listed against; when the base branch moved under a PR it may not be, and the start patch may
+ * then not apply, which the runner reports. Since GitHub sends no data for binary files, a PR with
+ * a binary (or empty) test file cannot be built this way and is skipped.
  *
  * Candidates go to `harness/candidates/` by default, which {@link loadTasks} does not read, so
  * nothing runs until a person has moved a file into `harness/tasks/`. The miner itself never runs
@@ -69,7 +77,7 @@ export interface MinedTask {
 }
 
 /** Why a PR did not become a task. */
-export type MineIssueCode = SplitIssueCode | PullRequestDiffIssueCode | 'not-found' | 'not-closed' | 'invalid-head';
+export type MineIssueCode = SplitIssueCode | PullRequestDiffIssueCode | 'not-found' | 'not-closed' | 'invalid-base' | 'binary-test';
 
 /** One reason a PR was skipped. Messages never repeat the PR's own text. */
 export interface MineIssue {
@@ -102,7 +110,7 @@ export const MINED_TAG = 'mined';
 /** Most PRs one call mines; more is a programmer error. */
 export const MAX_PULL_REQUESTS = 1000;
 
-const HEAD_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+const FULL_SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const LINE_FORBIDDEN = /[\p{Cc}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 const PROMPT_FORBIDDEN = /(?![\t\n])\p{Cc}|[\u202A-\u202E\u2066-\u2069]|[\u{E0000}-\u{E007F}]/gu;
 const REPLACEMENT = '\uFFFD';
@@ -159,28 +167,37 @@ export function mineTask(
   config: MineConfig,
   options: MineOptions = {},
 ): MineTaskResult {
-  if (!HEAD_SHA.test(pr.head.sha)) {
-    return { ok: false, issues: [{ code: 'invalid-head', message: 'the head commit is not a full commit id' }] };
+  if (!FULL_SHA.test(pr.base.sha)) {
+    return { ok: false, issues: [{ code: 'invalid-base', message: 'the base commit is not a full commit id' }] };
   }
   const diff = pullRequestDiff(files, pr.changed_files);
   if (!diff.ok) return { ok: false, issues: diff.issues };
   const split = splitDiff(diff.value, config.isTest === undefined ? {} : { isTest: config.isTest });
   if (!split.ok) return { ok: false, issues: split.issues.map(({ code, message, path }) => ({ code, message, ...(path === undefined ? {} : { path }) })) };
+  const binary = split.value.testFiles.filter((file) => file.binary);
+  if (binary.length > 0) {
+    return {
+      ok: false,
+      issues: binary.map((file) => ({ code: 'binary-test', path: file.newPath ?? file.oldPath ?? '', message: 'GitHub sends no data for binary or empty test files, so the tests cannot be applied to the base' })),
+    };
+  }
   const id = `pr-${pr.number}`;
   const dir = (options.dir ?? CANDIDATES_DIR).replace(/\/+$/, '');
-  const task = buildTask(id, repo, { number: pr.number, title: pr.title, body: pr.body ?? '', sha: pr.head.sha }, config);
+  const task = buildTask(id, repo, { number: pr.number, title: pr.title, body: pr.body ?? '', sha: pr.base.sha }, config);
   const url = `https://github.com/${repo.owner}/${repo.repo}/pull/${pr.number}`;
   const yaml = renderTaskYaml(
     task,
     [
       `Candidate task mined from ${url}.`,
       `Review the prompt, the check and ${id}.start.patch before moving this file to harness/tasks/.`,
-      `The start state is repoRef with ${id}.start.patch applied; ${id}.check.patch holds the PR's tests.`,
+      `The start state is repoRef (the PR's base) with ${id}.start.patch (the PR's tests) applied; ${id}.check.patch holds the same tests.`,
     ],
     `${dir}/${id}.yml`,
   );
   if (!yaml.ok) throw new TypeError(`mined task ${id} does not render: ${yaml.issues.map((issue) => issue.message).join('; ')}`);
-  const { startStatePatch, testPatch } = split.value;
+  // The base plus the tests: the same tree as the head with the source undone, without the fix in its history.
+  const { testPatch } = split.value;
+  const startStatePatch = testPatch;
   return {
     ok: true,
     value: {
