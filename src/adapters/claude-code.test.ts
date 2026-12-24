@@ -10,6 +10,7 @@ import type { Task } from '../tasks/model.ts';
 import {
   CLAUDE_ENV,
   DEFAULT_ALLOWED_TOOLS,
+  MAX_PROMPT_ARG_BYTES,
   claudeArgs,
   createClaudeCodeAdapter,
   parseClaudeVersion,
@@ -257,6 +258,25 @@ describe('createClaudeCodeAdapter', () => {
     assert.ok(result.ok);
     assert.equal(result.value.check.status, 'timeout');
     assert.equal(result.value.check.exitCode, null);
+  });
+
+  it('returns INVALID_INPUT before the setup for a prompt that cannot be one argument', async () => {
+    const adapter = createClaudeCodeAdapter(options);
+    const fits = 'scenario=success ' + 'x'.repeat(MAX_PROMPT_ARG_BYTES - 'scenario=success '.length);
+    const fitted = await adapter.run(makeTask({ prompt: fits }), await newWorktree(), LIMITS);
+    assert.ok(fitted.ok, fitted.ok ? '' : fitted.error.message);
+    assert.equal(fitted.value.agent.status, 'completed');
+
+    // 49,000 CJK characters pass the task loader's 50,000-character limit but are 147,000 bytes.
+    for (const prompt of ['漢'.repeat(49_000), fits + 'x', 'scenario=success \0']) {
+      const wt = await newWorktree();
+      const result = await adapter.run(makeTask({ prompt, setup: 'touch setup-ran' }), wt, LIMITS);
+      assert.ok(!result.ok);
+      assert.equal(result.error.code, 'INVALID_INPUT');
+      assert.equal(existsSync(join(wt.path, 'setup-ran')), false, 'the setup did not run');
+      assert.equal(existsSync(join(wt.path, '.fake-claude-call.json')), false);
+    }
+    assert.deepEqual(await readdir(root), []);
   });
 
   it('returns UNAUTHORIZED without running anything when the model key is not set', async () => {

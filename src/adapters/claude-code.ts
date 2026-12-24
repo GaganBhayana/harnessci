@@ -68,6 +68,12 @@ export const MAX_TURNS_LIMIT = 10_000;
 export const MAX_BUDGET_USD = 1000;
 /** Fewest dollars a run may be given; a smaller budget would not pay for one turn. */
 export const MIN_BUDGET_USD = 0.01;
+/**
+ * Longest prompt in UTF-8 bytes. The prompt is one command-line argument, and Linux limits one
+ * argument to 128 KiB including its closing NUL (`MAX_ARG_STRLEN`). The task loader counts
+ * characters, so a long non-ASCII prompt can pass it and still not fit.
+ */
+export const MAX_PROMPT_ARG_BYTES = 128 * 1024 - 1;
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MODEL_FORMAT = /^[A-Za-z0-9][A-Za-z0-9._:@[\]-]{0,127}$/;
@@ -178,6 +184,8 @@ async function runClaude(settings: Settings, task: Task, worktree: Worktree, lim
   if (typeof key !== 'string' || key === '') {
     return err(new ForgeError('UNAUTHORIZED', `${settings.modelKeyName} is not set; Claude Code needs a model key`));
   }
+  const prompt = checkPrompt(task.prompt);
+  if (!prompt.ok) return prompt;
   return withRunHome(settings.rootDir, async (home) => {
     const commands: CommandContext = {
       runner: settings.runner,
@@ -226,6 +234,19 @@ function agentExit(output: RunOutput, key: string): AgentExit {
     outputTruncated: output.stdoutBytes > MAX_TRANSCRIPT_LENGTH,
     stderrTail: maskedTail(hideSecrets(output.stderr, [key])),
   };
+}
+
+/** Fails with `INVALID_INPUT` for a prompt that cannot be passed as one argument, before anything runs. */
+function checkPrompt(prompt: string): Result<void, ForgeError> {
+  if (typeof prompt !== 'string') throw new TypeError('task.prompt must be a string');
+  if (prompt.includes('\0')) return err(new ForgeError('INVALID_INPUT', 'the prompt contains a NUL character, which no command-line argument can hold'));
+  const bytes = Buffer.byteLength(prompt, 'utf8');
+  if (bytes > MAX_PROMPT_ARG_BYTES) {
+    return err(new ForgeError('INVALID_INPUT', `the prompt is ${bytes} bytes in UTF-8; one command-line argument holds at most ${MAX_PROMPT_ARG_BYTES}`, {
+      details: { promptBytes: bytes, maxBytes: MAX_PROMPT_ARG_BYTES },
+    }));
+  }
+  return ok(undefined);
 }
 
 /** Throws for limits outside their ranges; returns the agent's timeout in milliseconds. */
