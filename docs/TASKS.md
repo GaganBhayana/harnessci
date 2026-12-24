@@ -86,7 +86,7 @@ Tasks that need forge-core list it as an external dependency: they wait until fo
 - Acceptance: tests against a temp repo created in the test: create, apply patch, swap config, cleanup after success, failure and timeout, and a refs value starting with `-` rejected.
 
 ### HC-012 Claude Code headless adapter
-- Status: todo
+- Status: done (PR #14)
 - Size: M
 - Depends on: HC-006, HC-011
 - Goal: `src/adapters/types.ts` defines a `HarnessAdapter` (`name`, `version()`, `run(task, worktree, limits)` returning a transcript and exit status). `src/adapters/claude-code.ts` runs `claude -p` with stream-JSON output, a max-turns and budget limit, a fixed tool allowlist and no secrets in the environment beyond the model key, then parses the transcript with HC-006 and runs the task's check command.
