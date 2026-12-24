@@ -5,7 +5,19 @@ import { mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ok } from 'forge-core';
-import { MAX_OUTPUT_TAIL, checkEnvAllowlist, commandEnv, hideSecrets, maskedTail, withRunHome } from './commands.ts';
+import { createLocalRunner } from 'forge-core/sandbox';
+import {
+  MAX_OUTPUT_TAIL,
+  OUTPUT_CUT_MARKER,
+  checkEnvAllowlist,
+  commandEnv,
+  hideSecrets,
+  keptTail,
+  maskedTail,
+  runCheck,
+  withRunHome,
+  type CommandContext,
+} from './commands.ts';
 
 describe('checkEnvAllowlist', () => {
   it('accepts plain names', () => {
@@ -50,6 +62,49 @@ describe('hideSecrets', () => {
   it('leaves text alone for no or empty secrets', () => {
     assert.equal(hideSecrets('plain', []), 'plain');
     assert.equal(hideSecrets('plain', ['']), 'plain');
+  });
+});
+
+describe('runCheck output', () => {
+  let cwd: string;
+  before(async () => {
+    cwd = await realpath(await mkdtemp(join(tmpdir(), 'harnessci-check-test-')));
+  });
+  after(async () => {
+    await rm(cwd, { recursive: true, force: true });
+  });
+  const context = (fields: Partial<CommandContext> = {}): CommandContext => ({
+    runner: createLocalRunner(),
+    cwd,
+    env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
+    timeoutMs: 30_000,
+    ...fields,
+  });
+  // About 1.3 MB of lines, past the runner's default 1 MiB cap, then the part a reader needs.
+  const verbose = 'i=0; while [ $i -lt 60000 ]; do echo "line $i ......"; i=$((i+1)); done; echo FINAL-SUMMARY';
+
+  it('keeps the end of a verbose check that prints more than 1 MiB', async () => {
+    const result = await runCheck(context(), { command: verbose, expectExit: 0 });
+    assert.ok(result.ok);
+    assert.equal(result.value.outputTruncated, false);
+    assert.ok(result.value.outputTail.endsWith('line 59999 ......\nFINAL-SUMMARY\n'), result.value.outputTail.slice(-80));
+  });
+
+  it('flags and marks a tail when the output went past the kept bytes', async () => {
+    const result = await runCheck(context({ maxOutputBytes: 100_000 }), { command: verbose, expectExit: 0 });
+    assert.ok(result.ok);
+    assert.equal(result.value.status, 'passed');
+    assert.equal(result.value.outputTruncated, true);
+    assert.ok(result.value.outputTail.startsWith(OUTPUT_CUT_MARKER));
+    assert.ok(result.value.outputTail.length <= MAX_OUTPUT_TAIL);
+    assert.ok(!result.value.outputTail.includes('FINAL-SUMMARY'));
+  });
+
+  it('marks only cut output in keptTail', () => {
+    assert.equal(keptTail('end\n', false), 'end\n');
+    const cut = keptTail('x'.repeat(10_000), true);
+    assert.ok(cut.startsWith(OUTPUT_CUT_MARKER));
+    assert.equal(cut.length, MAX_OUTPUT_TAIL);
   });
 });
 

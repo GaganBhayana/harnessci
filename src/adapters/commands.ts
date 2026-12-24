@@ -23,6 +23,14 @@ export const DEFAULT_ADAPTER_ENV_ALLOWLIST: readonly string[] = ['PATH'];
 export const TASK_SHELL = '/bin/sh';
 /** Most characters of output kept in a tail. */
 export const MAX_OUTPUT_TAIL = 4000;
+/**
+ * Bytes of stdout, and separately of stderr, kept from setup and check commands by default. The
+ * runner keeps the start of the output, so this is large enough for verbose test suites to end,
+ * with their summary, inside it.
+ */
+export const MAX_COMMAND_OUTPUT_BYTES = 16 * 1024 * 1024;
+/** Starts a tail whose output went past the kept bytes, so it is not read as the end of the output. */
+export const OUTPUT_CUT_MARKER = '[output cut: only the start of the output was kept; this is the end of that part]\n';
 
 /** Names that look like they hold a secret; {@link checkEnvAllowlist} refuses them. */
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL|AUTH|COOKIE|SESSION/i;
@@ -46,6 +54,8 @@ export interface CommandContext {
   /** The command's whole environment, such as from {@link commandEnv}. */
   readonly env: Readonly<Record<string, string>>;
   readonly timeoutMs: number;
+  /** Bytes of stdout, and separately of stderr, kept. Defaults to {@link MAX_COMMAND_OUTPUT_BYTES}. */
+  readonly maxOutputBytes?: number;
   /**
    * Exact values hidden from output tails (see {@link hideSecrets}), such as the model key: the
    * command never gets it, but an agent that ran before could have written it into a file the
@@ -117,7 +127,7 @@ export async function withRunHome<T>(
 export async function runSetup(context: CommandContext, command: string): Promise<Result<void, ForgeError>> {
   const run = await runShell(context, command);
   if (!run.ok) return run;
-  const details = { exitCode: run.value.exitCode, outputTail: outputTail(run.value, context.secrets) };
+  const details = { exitCode: run.value.exitCode, outputTruncated: run.value.truncated, outputTail: outputTail(run.value, context.secrets) };
   if (run.value.timedOut) {
     return err(new ForgeError('TIMEOUT', `task setup timed out after ${context.timeoutMs} ms`, { details }));
   }
@@ -138,13 +148,14 @@ export async function runCheck(context: CommandContext, check: TaskCheck): Promi
     exitCode: timedOut ? null : exitCode,
     expectExit: check.expectExit,
     wallTimeMs: durationMs,
+    outputTruncated: run.value.truncated,
     outputTail: outputTail(run.value, context.secrets),
   });
 }
 
 /** The check of a run whose check did not run. */
 export function skippedCheck(check: TaskCheck): CheckRun {
-  return { status: 'skipped', exitCode: null, expectExit: check.expectExit, wallTimeMs: null, outputTail: '' };
+  return { status: 'skipped', exitCode: null, expectExit: check.expectExit, wallTimeMs: null, outputTruncated: false, outputTail: '' };
 }
 
 /**
@@ -165,6 +176,16 @@ export function hideSecrets(text: string, secrets: readonly string[]): string {
 }
 
 /**
+ * The tail of captured output: {@link maskedTail} of `text` with `secrets` hidden first, and
+ * {@link OUTPUT_CUT_MARKER} in front when the output was cut at the runner's cap (`truncated`),
+ * all within {@link MAX_OUTPUT_TAIL} characters.
+ */
+export function keptTail(text: string, truncated: boolean, secrets: readonly string[] = []): string {
+  const hidden = hideSecrets(text, secrets);
+  return truncated ? OUTPUT_CUT_MARKER + maskedTail(hidden, MAX_OUTPUT_TAIL - OUTPUT_CUT_MARKER.length) : maskedTail(hidden);
+}
+
+/**
  * The last `max` characters of `text` with token-shaped strings masked. Masking runs on a
  * slightly longer tail first, so a token cut by the slice is still recognised.
  */
@@ -175,12 +196,13 @@ export function maskedTail(text: string, max = MAX_OUTPUT_TAIL): string {
 
 function runShell(context: CommandContext, command: string): Promise<Result<RunOutput, ForgeError>> {
   if (typeof command !== 'string' || command.trim() === '') throw new TypeError('a task command must be a non-empty string');
-  return context.runner.run(TASK_SHELL, ['-c', command], { cwd: context.cwd, env: context.env, timeoutMs: context.timeoutMs });
+  const maxOutputBytes = context.maxOutputBytes ?? MAX_COMMAND_OUTPUT_BYTES;
+  return context.runner.run(TASK_SHELL, ['-c', command], { cwd: context.cwd, env: context.env, timeoutMs: context.timeoutMs, maxOutputBytes });
 }
 
-/** Stdout then stderr, on a new line when stdout does not end with one, with `secrets` hidden. */
+/** Stdout then stderr, on a new line when stdout does not end with one, as a {@link keptTail}. */
 function outputTail(output: RunOutput, secrets: readonly string[] = []): string {
   const { stdout, stderr } = output;
   const gap = stdout !== '' && stderr !== '' && !stdout.endsWith('\n') ? '\n' : '';
-  return maskedTail(hideSecrets(stdout + gap + stderr, secrets));
+  return keptTail(stdout + gap + stderr, output.truncated, secrets);
 }

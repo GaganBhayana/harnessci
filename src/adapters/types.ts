@@ -40,7 +40,10 @@ export interface AgentExit {
   readonly wallTimeMs: number;
   /** True when the agent printed more than the transcript limit and the transcript was cut. */
   readonly outputTruncated: boolean;
-  /** The end of what the agent wrote to stderr, with the model key hidden and token-shaped strings masked. Untrusted text. */
+  /**
+   * The end of what the agent wrote to stderr, with the model key hidden and token-shaped strings
+   * masked; it starts with `OUTPUT_CUT_MARKER` when stderr went past the transcript limit. Untrusted text.
+   */
   readonly stderrTail: string;
 }
 
@@ -70,7 +73,12 @@ export interface CheckRun {
   readonly expectExit: number;
   /** Wall time of the check, in milliseconds; null when it did not run. */
   readonly wallTimeMs: number | null;
-  /** The end of the check's stdout and stderr, with the model key hidden and token-shaped strings masked. Untrusted text. */
+  /** True when the check printed more than was kept, so {@link CheckRun.outputTail} is not the end of its output. */
+  readonly outputTruncated: boolean;
+  /**
+   * The end of the check's stdout and stderr as kept, with the model key hidden and token-shaped
+   * strings masked; it starts with `OUTPUT_CUT_MARKER` when the output was cut. Untrusted text.
+   */
   readonly outputTail: string;
 }
 

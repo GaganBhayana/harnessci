@@ -36,6 +36,7 @@ import {
   checkEnvAllowlist,
   commandEnv,
   hideSecrets,
+  keptTail,
   maskedTail,
   runCheck,
   runSetup,
@@ -232,7 +233,7 @@ function agentExit(output: RunOutput, key: string): AgentExit {
     signal: output.signal,
     wallTimeMs: output.durationMs,
     outputTruncated: output.stdoutBytes > MAX_TRANSCRIPT_LENGTH,
-    stderrTail: maskedTail(hideSecrets(output.stderr, [key])),
+    stderrTail: keptTail(output.stderr, output.stderrBytes > MAX_TRANSCRIPT_LENGTH, [key]),
   };
 }
 

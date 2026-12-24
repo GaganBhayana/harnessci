@@ -95,7 +95,7 @@ describe('createClaudeCodeAdapter', () => {
     assert.equal(summary.toolCalls, 3);
     assert.equal(summary.toolErrors, 1);
     assert.deepEqual(summary.skills, [{ name: 'date-fixes', count: 1 }]);
-    assert.deepEqual(run.check, { status: 'passed', exitCode: 0, expectExit: 0, wallTimeMs: run.check.wallTimeMs, outputTail: '' });
+    assert.deepEqual(run.check, { status: 'passed', exitCode: 0, expectExit: 0, wallTimeMs: run.check.wallTimeMs, outputTruncated: false, outputTail: '' });
     assert.ok(typeof run.check.wallTimeMs === 'number');
 
     const call = await fakeCall(wt.path);
@@ -142,7 +142,7 @@ describe('createClaudeCodeAdapter', () => {
     assert.equal(result.value.agent.status, 'timeout');
     assert.equal(result.value.agent.exitCode, null);
     assert.equal(result.value.transcriptStatus, 'incomplete');
-    assert.deepEqual(result.value.check, { status: 'skipped', exitCode: null, expectExit: 0, wallTimeMs: null, outputTail: '' });
+    assert.deepEqual(result.value.check, { status: 'skipped', exitCode: null, expectExit: 0, wallTimeMs: null, outputTruncated: false, outputTail: '' });
     assert.equal(existsSync(join(wt.path, 'checked')), false);
     assert.deepEqual(await readdir(root), []);
   });
