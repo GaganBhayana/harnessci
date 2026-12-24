@@ -1,0 +1,15 @@
+{
+  "base": {
+    "src/date.ts": "export function parseDate(text: string): Date {\n  return new Date(text);\n}\n\nexport function isWeekend(date: Date): boolean {\n  const day = date.getDay();\n  return day === 0 || day === 6;\n}\n",
+    "src/fmt.ts": "export function pad(value: number): string {\n  return String(value).padStart(2, '0');\n}\n\nexport function formatDate(date: Date): string {\n  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;\n}\n",
+    "src/legacy.ts": "export const LEGACY = true;\n",
+    "test/date.test.ts": "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { isWeekend } from '../src/date.ts';\n\ntest('isWeekend', () => {\n  assert.equal(isWeekend(new Date(2026, 0, 3)), true);\n});\n"
+  },
+  "start": {
+    "src/date.ts": "export function parseDate(text: string): Date {\n  return new Date(text);\n}\n\nexport function isWeekend(date: Date): boolean {\n  const day = date.getDay();\n  return day === 0 || day === 6;\n}\n",
+    "src/fmt.ts": "export function pad(value: number): string {\n  return String(value).padStart(2, '0');\n}\n\nexport function formatDate(date: Date): string {\n  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;\n}\n",
+    "src/legacy.ts": "export const LEGACY = true;\n",
+    "test/date.test.ts": "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { isWeekend, parseDate } from '../src/date.ts';\n\ntest('isWeekend', () => {\n  assert.equal(isWeekend(new Date(2026, 0, 3)), true);\n});\n\ntest('parseDate keeps the offset', () => {\n  assert.equal(parseDate('2026-01-02T03:04:05+05:30').toISOString(), '2026-01-01T21:34:05.000Z');\n});\n",
+    "test/format.test.ts": "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { formatDate } from '../src/format.ts';\n\ntest('formatDate', () => {\n  assert.equal(formatDate(new Date(2026, 0, 2)), '2026-01-02');\n});\n"
+  }
+}

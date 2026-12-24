@@ -1,0 +1,53 @@
+[
+  {
+    "sha": "0000000000000000000000000000000000000000",
+    "filename": "src/date.ts",
+    "status": "modified",
+    "additions": 3,
+    "deletions": 1,
+    "changes": 4,
+    "blob_url": "https://github.com/acme/dates/blob/x/src/date.ts",
+    "patch": "@@ -1,5 +1,7 @@\n export function parseDate(text: string): Date {\n-  return new Date(text);\n+  const match = /([+-])(\\d{2}):(\\d{2})$/.exec(text);\n+  if (match === null) return new Date(text);\n+  return new Date(text.replace(match[0], `${match[1]}${match[2]}${match[3]}`));\n }\n \n export function isWeekend(date: Date): boolean {"
+  },
+  {
+    "sha": "0000000000000000000000000000000000000000",
+    "filename": "src/format.ts",
+    "status": "renamed",
+    "additions": 1,
+    "deletions": 0,
+    "changes": 1,
+    "blob_url": "https://github.com/acme/dates/blob/x/src/format.ts",
+    "patch": "@@ -2,6 +2,7 @@ export function pad(value: number): string {\n   return String(value).padStart(2, '0');\n }\n \n+/** Formats a date as YYYY-MM-DD. */\n export function formatDate(date: Date): string {\n   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;\n }",
+    "previous_filename": "src/fmt.ts"
+  },
+  {
+    "sha": "0000000000000000000000000000000000000000",
+    "filename": "src/legacy.ts",
+    "status": "removed",
+    "additions": 0,
+    "deletions": 1,
+    "changes": 1,
+    "blob_url": "https://github.com/acme/dates/blob/x/src/legacy.ts",
+    "patch": "@@ -1 +0,0 @@\n-export const LEGACY = true;"
+  },
+  {
+    "sha": "0000000000000000000000000000000000000000",
+    "filename": "test/date.test.ts",
+    "status": "modified",
+    "additions": 5,
+    "deletions": 1,
+    "changes": 6,
+    "blob_url": "https://github.com/acme/dates/blob/x/test/date.test.ts",
+    "patch": "@@ -1,7 +1,11 @@\n import { test } from 'node:test';\n import assert from 'node:assert/strict';\n-import { isWeekend } from '../src/date.ts';\n+import { isWeekend, parseDate } from '../src/date.ts';\n \n test('isWeekend', () => {\n   assert.equal(isWeekend(new Date(2026, 0, 3)), true);\n });\n+\n+test('parseDate keeps the offset', () => {\n+  assert.equal(parseDate('2026-01-02T03:04:05+05:30').toISOString(), '2026-01-01T21:34:05.000Z');\n+});"
+  },
+  {
+    "sha": "0000000000000000000000000000000000000000",
+    "filename": "test/format.test.ts",
+    "status": "added",
+    "additions": 7,
+    "deletions": 0,
+    "changes": 7,
+    "blob_url": "https://github.com/acme/dates/blob/x/test/format.test.ts",
+    "patch": "@@ -0,0 +1,7 @@\n+import { test } from 'node:test';\n+import assert from 'node:assert/strict';\n+import { formatDate } from '../src/format.ts';\n+\n+test('formatDate', () => {\n+  assert.equal(formatDate(new Date(2026, 0, 2)), '2026-01-02');\n+});"
+  }
+]
