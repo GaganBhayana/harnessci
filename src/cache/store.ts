@@ -15,13 +15,22 @@
  * - **A bad entry is a miss, never an error.** An entry that is not valid JSON, has another
  *   format, names another key, is not a regular file, is larger than the size limit or cannot
  *   be read is reported in {@link CacheMiss.problem} and the run is simply done again; the next
- *   `set` for the key replaces it. Problems never quote the entry's contents.
+ *   `set` for the key replaces it, except a folder at the entry's path, which is never removed:
+ *   `set` then fails with `UPSTREAM` until someone deletes it. Problems never quote the entry's
+ *   contents.
  *
  * Writes go to a temporary file in the cache folder that is then renamed over the entry, so a
  * reader sees either the old entry or the whole new one, and concurrent writes of the same key
  * leave one complete entry (the last rename wins). The cache folder and `.harnessci` must be real
  * folders: a symbolic link there (which a repository under test could commit) is refused rather
  * than followed, and entries are opened without following symbolic links.
+ *
+ * **Trust:** an entry is believed as it is. Keys are hashes of inputs anyone can know (task,
+ * commit, config files, harness, model), so whoever can write to the cache folder can plant a
+ * result for any run, for example a passing one for a pull request's own config. `root` must
+ * therefore be a folder the code under review cannot write: never a checkout of a pull request
+ * (it could commit `.harnessci/cache/<hex>.json`, and `.gitignore` does not stop that), but a
+ * folder outside it, such as the runner's temp or tool-cache folder in CI.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -115,7 +124,10 @@ export function createFileResultCache(options: FileResultCacheOptions): ResultCa
   };
 }
 
-/** Creates an in-memory {@link ResultCache} with the same key and value rules as the file cache. */
+/**
+ * Creates an in-memory {@link ResultCache} with the same key and value rules as the file cache,
+ * but no size limit.
+ */
 export function createMemoryResultCache(): ResultCache {
   const entries = new Map<string, string>();
   return {
@@ -179,7 +191,7 @@ async function readEntry(path: string, key: string, maxEntryBytes: number, dirs:
   for (const dir of dirs) {
     const kind = await pathKind(dir);
     if (kind === 'missing') return { hit: false };
-    if (kind !== 'dir') return miss('unreadable', `${dir} is not a folder (symbolic links are not followed)`, path);
+    if (kind !== 'dir') return miss('unreadable', notFolder(dir, kind), path);
   }
   let handle;
   try {
@@ -223,12 +235,21 @@ async function readAtMost(handle: Awaited<ReturnType<typeof open>>, limit: numbe
   return Buffer.concat(chunks, total);
 }
 
-async function pathKind(path: string): Promise<'dir' | 'other' | 'missing'> {
+/** What `path` is, without following a symbolic link; `{ error }` when it cannot be checked. */
+type PathKind = 'dir' | 'other' | 'missing' | { readonly error: string };
+
+async function pathKind(path: string): Promise<PathKind> {
   try {
     return (await lstat(path)).isDirectory() ? 'dir' : 'other';
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'other';
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' ? 'missing' : { error: code ?? 'unknown error' };
   }
+}
+
+/** Why `dir` cannot be used as a cache folder. */
+function notFolder(dir: string, kind: PathKind): string {
+  return typeof kind === 'object' ? `cannot check ${dir} (${kind.error})` : `${dir} is not a folder (symbolic links are not followed)`;
 }
 
 async function ensureDir(harnessDir: string, dir: string): Promise<Result<void, ForgeError>> {
@@ -240,9 +261,8 @@ async function ensureDir(harnessDir: string, dir: string): Promise<Result<void, 
         return err(new ForgeError('UPSTREAM', `cannot create the cache folder ${path}`, { cause: error }));
       }
     }
-    if ((await pathKind(path)) !== 'dir') {
-      return err(new ForgeError('UPSTREAM', `${path} is not a folder (symbolic links are not followed)`));
-    }
+    const kind = await pathKind(path);
+    if (kind !== 'dir') return err(new ForgeError('UPSTREAM', notFolder(path, kind)));
   }
   return ok(undefined);
 }

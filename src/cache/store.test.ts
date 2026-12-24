@@ -182,6 +182,11 @@ test('file: unreadable entries (a folder, a symbolic link) are misses with a rep
     await mkdir(path);
     const asDir = await lookup(cache, KEY);
     assert.equal(asDir.hit ? '' : asDir.problem?.code, 'unreadable');
+    // A folder is never removed, so writes for that key fail (and the run is not cached) until it is.
+    const overDir = await cache.set(KEY, RUN);
+    assert.equal(overDir.ok ? '' : overDir.error.code, 'UPSTREAM');
+    assert.deepEqual(await readdir(path), [], 'the folder is left alone');
+    assert.deepEqual((await readdir(join(root, CACHE_DIR))).sort(), [`${'a'.repeat(64)}.json`, `${'b'.repeat(64)}.json`], 'no temporary file left');
     await rm(path, { recursive: true });
 
     // A link to a valid entry elsewhere is still not followed.
@@ -212,6 +217,39 @@ test('file: entries over the size limit are not written, and are misses when fou
     assert.equal(big.hit ? '' : big.problem?.code, 'too-large');
     assert.throws(() => createFileResultCache({ root, maxEntryBytes: 0 }), TypeError);
     assert.throws(() => createFileResultCache({ root: '' }), TypeError);
+  });
+});
+
+test('file: an entry of exactly maxEntryBytes is written and read; one byte more is not', async () => {
+  await withRoot(async (root) => {
+    const maxEntryBytes = 300;
+    const cache = createFileResultCache({ root, maxEntryBytes });
+    const overhead = Buffer.byteLength(JSON.stringify({ format: CACHE_ENTRY_FORMAT, key: KEY, value: '' }));
+    // A two-byte character, so the limit is counted in UTF-8 bytes, not string length.
+    const exact = `é${'x'.repeat(maxEntryBytes - overhead - 2)}`;
+    await store(cache, KEY, exact);
+    assert.equal((await readFile(entryPath(root, KEY))).length, maxEntryBytes);
+    assert.deepEqual(await lookup(cache, KEY), { hit: true, value: exact });
+    const put = await cache.set(OTHER, `${exact}x`);
+    assert.equal(put.ok ? '' : put.error.code, 'INVALID_INPUT');
+    await writeFile(entryPath(root, KEY), JSON.stringify({ format: CACHE_ENTRY_FORMAT, key: KEY, value: `${exact}x` }));
+    const over = await lookup(cache, KEY);
+    assert.equal(over.hit ? '' : over.problem?.code, 'too-large');
+  });
+});
+
+test('file: a cache folder that cannot be checked is reported with the reason, not as a symbolic link', async () => {
+  await withRoot(async (root) => {
+    const loop = join(root, 'loop');
+    await symlink(loop, loop);
+    const tooLong = join(root, 'x'.repeat(300));
+    for (const [badRoot, code] of [[loop, 'ELOOP'], [tooLong, 'ENAMETOOLONG']] as const) {
+      const got = await lookup(createFileResultCache({ root: badRoot }), KEY);
+      assert.equal(got.hit ? '' : got.problem?.code, 'unreadable', code);
+      assert.match(got.hit ? '' : got.problem?.message ?? '', new RegExp(`^cannot check .*\\(${code}\\)$`));
+      const put = await createFileResultCache({ root: badRoot }).set(KEY, RUN);
+      assert.equal(put.ok ? '' : put.error.code, 'UPSTREAM', code);
+    }
   });
 });
 
