@@ -2,6 +2,7 @@
 export const VERSION = '0.0.0';
 
 export * from './cache/key.ts';
+export * from './cache/store.ts';
 export * from './config/detect.ts';
 export * from './config/skill.ts';
 export * from './lint/skills.ts';
