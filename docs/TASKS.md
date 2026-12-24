@@ -107,7 +107,7 @@ Tasks that need forge-core list it as an external dependency: they wait until fo
 - Acceptance: tests with forge-core's fake HTTP client: closed-unmerged PRs skipped, the limit honoured across pages, a linked issue's text quoted in the prompt, an issue in another repository or one that cannot be read left out, and a hostile issue body kept as plain data.
 
 ### HC-014 Cache store
-- Status: review (PR #16)
+- Status: done (PR #16)
 - Size: S
 - Depends on: HC-010
 - Goal: `src/cache/store.ts`: a `ResultCache` interface with a file implementation under `.harnessci/cache/` keyed by HC-010 hashes (one JSON file per run, written atomically through a temp file and rename) and an in-memory one for tests; corrupt or unreadable entries are treated as misses and reported.
