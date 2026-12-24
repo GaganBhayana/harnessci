@@ -119,3 +119,49 @@ Tasks that need forge-core list it as an external dependency: they wait until fo
 - Depends on: HC-009, HC-012, HC-014
 - Goal: `src/cli.ts` with `harnessci run --base <ref> --head <ref> [--tasks <glob>] [--repeats n] [--budget-usd x] [--smoke]` that detects config changes, picks tasks (smoke mode: 3 tasks, 1 repeat), runs base and head configs through the adapter with the cache, and prints the HC-009 report; exits non-zero only on a significant regression. Arguments parsed with `node:util` `parseArgs`.
 - Acceptance: tests with a fake adapter for no config change (exits early), a cached run, a regression (exit 1), budget exhausted (partial report, clear message) and invalid arguments.
+
+## M2 Launch (20 Sep 2027)
+
+Each adapter must check the harness's current non-interactive flags and output format when it is built, and record a sample as a fixture.
+
+### HC-016 GitHub Action and PR comment
+- Status: todo
+- Size: M
+- Depends on: HC-015
+- Goal: `action.yml` and `src/action/main.ts` run `harnessci run` for the PR's base and head, exit early when no agent config changed, post or update one sticky comment with the HC-009 report through forge-core's GitHub client, and fail the check only on a significant regression. Runs are skipped for PRs from forks, which must never receive the model key; `docs/action.md` has the workflow with minimal permissions.
+- Acceptance: tests with a fake event payload, adapter and HTTP client: no change, report posted then updated, regression fails, a fork PR skipped with no key read.
+
+### HC-017 Codex CLI adapter
+- Status: todo
+- Size: M
+- Depends on: HC-012
+- Goal: `src/adapters/codex.ts` implements `HarnessAdapter` for Codex's non-interactive mode and parses its output into the HC-006 event types, with the same private home, scrubbed environment, limits and check step as the Claude Code adapter (`commands.ts`). Unsupported limits are reported, never silently ignored.
+- Acceptance: tests with a fake executable and a recorded transcript: pass, check failure, timeout, malformed output and that the model key is the only secret passed.
+
+### HC-018 OpenCode adapter
+- Status: todo
+- Size: M
+- Depends on: HC-012
+- Goal: `src/adapters/opencode.ts`, the same contract as HC-017 for OpenCode's non-interactive mode.
+- Acceptance: the HC-017 test cases against an OpenCode fixture.
+
+### HC-019 `harnessci mine` and `harnessci lint` commands
+- Status: todo
+- Size: S
+- Depends on: HC-013, HC-015
+- Goal: add two subcommands to the CLI: `mine <pr numbers…>` writes HC-013 candidate tasks for review without overwriting edited files, and `lint [paths]` runs the HC-003 skill rules and exits non-zero on errors.
+- Acceptance: tests with fakes for both, an existing edited task file kept, a path outside the repository refused and invalid arguments.
+
+### HC-020 Leaderboard data and page
+- Status: todo
+- Size: M
+- Depends on: HC-015
+- Goal: `src/leaderboard/build.ts` turns result files for popular skills and plugins on a fixed task set into a versioned JSON file and a static page showing pass rate and cost with confidence intervals, the harness, model and date; entries whose intervals overlap share a rank. Names are untrusted and escaped.
+- Acceptance: tests for ties, too few runs (not ranked), hostile names and that the page parses without third-party scripts.
+
+### HC-021 Quick start and security docs
+- Status: todo
+- Size: S
+- Depends on: HC-016
+- Goal: README quick start, `docs/tasks.md` (writing tasks by hand) and `docs/security.md` (the runner is not an isolation boundary; where to run it), per PLAN.
+- Acceptance: a test checks relative links and that the CLI flags named in the docs exist.
