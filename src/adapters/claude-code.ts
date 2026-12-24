@@ -14,7 +14,9 @@
  * are always denied. Its environment is built from scratch: the allowlisted names (default
  * `PATH`), `HOME` and `TMPDIR` in a fresh folder outside the worktree (so no user-level Claude
  * settings, skills or memory leak into the run), two variables that turn off the updater and
- * telemetry, and the one model key. The task's setup and check never see the key.
+ * telemetry, and the one model key. The task's setup and check never see the key, and the key's
+ * value is replaced with `[REDACTED]` in the transcript and in every output tail, since the
+ * agent's tools inherit it and can print it.
  *
  * Its stream-JSON output is parsed with `parseClaudeTranscript`. A timeout, a non-zero exit and a
  * malformed transcript are statuses of the run, not errors; the check runs after every run except
@@ -33,6 +35,7 @@ import {
   DEFAULT_COMMAND_TIMEOUT_MS,
   checkEnvAllowlist,
   commandEnv,
+  hideSecrets,
   maskedTail,
   runCheck,
   runSetup,
@@ -181,6 +184,7 @@ async function runClaude(settings: Settings, task: Task, worktree: Worktree, lim
       cwd: worktree.path,
       env: commandEnv(settings.envAllowlist, settings.parentEnv, home),
       timeoutMs: settings.commandTimeoutMs,
+      secrets: [key],
     };
     if (task.setup !== undefined) {
       const setup = await runSetup(commands, task.setup);
@@ -188,8 +192,10 @@ async function runClaude(settings: Settings, task: Task, worktree: Worktree, lim
     }
     const agent = await startAgent(settings, commands, key, task.prompt, limits, timeoutMs);
     if (!agent.ok) return agent;
-    const transcript = parseClaudeTranscript(agent.value.stdout);
-    const exit = agentExit(agent.value);
+    // The agent's Bash inherits the key, so a tool call such as `env` prints it; hide it before
+    // the text is kept in the transcript or the stderr tail.
+    const transcript = parseClaudeTranscript(hideSecrets(agent.value.stdout, [key]));
+    const exit = agentExit(agent.value, key);
     const check = exit.status === 'timeout' ? ok(skippedCheck(task.check)) : await runCheck(commands, task.check);
     if (!check.ok) return check;
     return ok({ agent: exit, transcriptStatus: transcriptStatus(transcript, exit.outputTruncated), transcript, check: check.value });
@@ -210,7 +216,7 @@ function startAgent(
   return settings.runner.run(settings.claude, args, { cwd: commands.cwd, env, timeoutMs, maxOutputBytes: MAX_TRANSCRIPT_LENGTH });
 }
 
-function agentExit(output: RunOutput): AgentExit {
+function agentExit(output: RunOutput, key: string): AgentExit {
   const status = output.timedOut ? 'timeout' : output.exitCode === 0 ? 'completed' : 'failed';
   return {
     status,
@@ -218,7 +224,7 @@ function agentExit(output: RunOutput): AgentExit {
     signal: output.signal,
     wallTimeMs: output.durationMs,
     outputTruncated: output.stdoutBytes > MAX_TRANSCRIPT_LENGTH,
-    stderrTail: maskedTail(output.stderr),
+    stderrTail: maskedTail(hideSecrets(output.stderr, [key])),
   };
 }
 

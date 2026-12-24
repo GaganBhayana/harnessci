@@ -198,6 +198,26 @@ describe('createClaudeCodeAdapter', () => {
     assert.equal(env['ANTHROPIC_API_KEY'], undefined);
   });
 
+  it('hides the model key that the agent printed from the whole run', async () => {
+    const oauthKey = 'oauth-"odd"\\shape-value';
+    const cases = [
+      { modelKeyName: 'ANTHROPIC_API_KEY', key: MODEL_KEY },
+      { modelKeyName: 'CLAUDE_CODE_OAUTH_TOKEN', key: oauthKey },
+    ] as const;
+    for (const { modelKeyName, key } of cases) {
+      const parentEnv = { PATH: PARENT_ENV.PATH, [modelKeyName]: key };
+      const task = makeTask({ prompt: 'scenario=leak', check: { command: 'cat leaked.txt', expectExit: 0 } });
+      const result = await createClaudeCodeAdapter({ ...options, parentEnv, modelKeyName }).run(task, await newWorktree(), LIMITS);
+      assert.ok(result.ok, result.ok ? '' : result.error.message);
+      const serialised = JSON.stringify(result.value);
+      for (const form of [key, JSON.stringify(key).slice(1, -1)]) assert.ok(!serialised.includes(form), `${modelKeyName} leaked: ${serialised}`);
+      assert.equal(result.value.transcriptStatus, 'complete');
+      assert.ok(serialised.includes('ANTHROPIC_API_KEY=[REDACTED]'));
+      assert.equal(result.value.agent.stderrTail, 'debug: using key [REDACTED]\n');
+      assert.equal(result.value.check.outputTail, '[REDACTED]\n');
+    }
+  });
+
   it('passes the prompt as one argument after "--", never through a shell', async () => {
     const wt = await newWorktree();
     const prompt = '--dangerously-skip-permissions $(touch pwned) `touch pwned2`; "quoted" \'single\' scenario=success';

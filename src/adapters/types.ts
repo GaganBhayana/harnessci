@@ -40,7 +40,7 @@ export interface AgentExit {
   readonly wallTimeMs: number;
   /** True when the agent printed more than the transcript limit and the transcript was cut. */
   readonly outputTruncated: boolean;
-  /** The end of what the agent wrote to stderr, with token-shaped strings masked. Untrusted text. */
+  /** The end of what the agent wrote to stderr, with the model key hidden and token-shaped strings masked. Untrusted text. */
   readonly stderrTail: string;
 }
 
@@ -70,7 +70,7 @@ export interface CheckRun {
   readonly expectExit: number;
   /** Wall time of the check, in milliseconds; null when it did not run. */
   readonly wallTimeMs: number | null;
-  /** The end of the check's stdout and stderr, with token-shaped strings masked. Untrusted text. */
+  /** The end of the check's stdout and stderr, with the model key hidden and token-shaped strings masked. Untrusted text. */
   readonly outputTail: string;
 }
 
@@ -78,7 +78,10 @@ export interface CheckRun {
 export interface HarnessRun {
   readonly agent: AgentExit;
   readonly transcriptStatus: TranscriptStatus;
-  /** The parsed transcript and its issues, or why it could not be parsed (see `src/transcripts/claude.ts`). */
+  /**
+   * The parsed transcript and its issues, or why it could not be parsed (see
+   * `src/transcripts/claude.ts`). The model key's value is replaced with `[REDACTED]` before parsing.
+   */
   readonly transcript: TranscriptResult;
   readonly check: CheckRun;
 }

@@ -10,7 +10,7 @@
 
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ForgeError, err, ok, redactString, type Result } from 'forge-core';
+import { ForgeError, REDACTED, err, ok, redactString, type Result } from 'forge-core';
 import { buildChildEnv, type RunOutput, type Runner } from 'forge-core/sandbox';
 import type { TaskCheck } from '../tasks/model.ts';
 import type { CheckRun } from './types.ts';
@@ -46,6 +46,12 @@ export interface CommandContext {
   /** The command's whole environment, such as from {@link commandEnv}. */
   readonly env: Readonly<Record<string, string>>;
   readonly timeoutMs: number;
+  /**
+   * Exact values hidden from output tails (see {@link hideSecrets}), such as the model key: the
+   * command never gets it, but an agent that ran before could have written it into a file the
+   * check prints.
+   */
+  readonly secrets?: readonly string[];
 }
 
 /**
@@ -111,7 +117,7 @@ export async function withRunHome<T>(
 export async function runSetup(context: CommandContext, command: string): Promise<Result<void, ForgeError>> {
   const run = await runShell(context, command);
   if (!run.ok) return run;
-  const details = { exitCode: run.value.exitCode, outputTail: outputTail(run.value) };
+  const details = { exitCode: run.value.exitCode, outputTail: outputTail(run.value, context.secrets) };
   if (run.value.timedOut) {
     return err(new ForgeError('TIMEOUT', `task setup timed out after ${context.timeoutMs} ms`, { details }));
   }
@@ -132,13 +138,30 @@ export async function runCheck(context: CommandContext, check: TaskCheck): Promi
     exitCode: timedOut ? null : exitCode,
     expectExit: check.expectExit,
     wallTimeMs: durationMs,
-    outputTail: outputTail(run.value),
+    outputTail: outputTail(run.value, context.secrets),
   });
 }
 
 /** The check of a run whose check did not run. */
 export function skippedCheck(check: TaskCheck): CheckRun {
   return { status: 'skipped', exitCode: null, expectExit: check.expectExit, wallTimeMs: null, outputTail: '' };
+}
+
+/**
+ * `text` with every occurrence of each secret replaced by forge-core's `REDACTED`, both as
+ * written and as escaped inside a JSON string, so it also works on stream-JSON output. Matching
+ * the exact value catches any key shape, which pattern-based masking cannot. Empty secrets are
+ * ignored. A secret that was encoded or split before it was printed is not found.
+ */
+export function hideSecrets(text: string, secrets: readonly string[]): string {
+  let hidden = text;
+  for (const secret of secrets) {
+    if (secret === '') continue;
+    const escaped = JSON.stringify(secret).slice(1, -1);
+    hidden = hidden.replaceAll(escaped, REDACTED);
+    if (escaped !== secret) hidden = hidden.replaceAll(secret, REDACTED);
+  }
+  return hidden;
 }
 
 /**
@@ -155,9 +178,9 @@ function runShell(context: CommandContext, command: string): Promise<Result<RunO
   return context.runner.run(TASK_SHELL, ['-c', command], { cwd: context.cwd, env: context.env, timeoutMs: context.timeoutMs });
 }
 
-/** Stdout then stderr, on a new line when stdout does not end with one. */
-function outputTail(output: RunOutput): string {
+/** Stdout then stderr, on a new line when stdout does not end with one, with `secrets` hidden. */
+function outputTail(output: RunOutput, secrets: readonly string[] = []): string {
   const { stdout, stderr } = output;
   const gap = stdout !== '' && stderr !== '' && !stdout.endsWith('\n') ? '\n' : '';
-  return maskedTail(stdout + gap + stderr);
+  return maskedTail(hideSecrets(stdout + gap + stderr, secrets));
 }

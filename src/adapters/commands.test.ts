@@ -5,7 +5,7 @@ import { mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ok } from 'forge-core';
-import { MAX_OUTPUT_TAIL, checkEnvAllowlist, commandEnv, maskedTail, withRunHome } from './commands.ts';
+import { MAX_OUTPUT_TAIL, checkEnvAllowlist, commandEnv, hideSecrets, maskedTail, withRunHome } from './commands.ts';
 
 describe('checkEnvAllowlist', () => {
   it('accepts plain names', () => {
@@ -35,6 +35,21 @@ describe('maskedTail', () => {
     assert.ok(tail.length <= MAX_OUTPUT_TAIL);
     assert.ok(!tail.includes('aaaaaaaa'), 'no part of the token survives');
     assert.ok(tail.endsWith('y'.repeat(100)));
+  });
+});
+
+describe('hideSecrets', () => {
+  it('replaces every occurrence of each secret, as written and JSON-escaped', () => {
+    assert.equal(hideSecrets('a k3y b k3y', ['k3y']), 'a [REDACTED] b [REDACTED]');
+    const odd = 'x"y\\z';
+    const line = JSON.stringify({ content: `env: KEY=${odd}` });
+    const hidden = hideSecrets(line, [odd]);
+    assert.deepEqual(JSON.parse(hidden), { content: 'env: KEY=[REDACTED]' }, 'stream-JSON stays parseable');
+    assert.equal(hideSecrets(`raw ${odd}`, [odd]), 'raw [REDACTED]');
+  });
+  it('leaves text alone for no or empty secrets', () => {
+    assert.equal(hideSecrets('plain', []), 'plain');
+    assert.equal(hideSecrets('plain', ['']), 'plain');
   });
 });
 
