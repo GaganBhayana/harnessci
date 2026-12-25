@@ -1,0 +1,13 @@
+# examples/harness/tasks/fix-date.yml
+id: fix-date
+title: Parse ISO dates with offsets
+prompt: |
+  `parseDate("2026-01-02T03:04:05+05:30")` returns the wrong hour. Fix it.
+repoRef: main
+setup: npm ci
+check:
+  command: npm test -- --test-name-pattern=parseDate
+  expectExit: 0
+timeoutSec: 900
+tags:
+  - smoke
