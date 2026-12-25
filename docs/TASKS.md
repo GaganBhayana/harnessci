@@ -171,7 +171,7 @@ Each adapter must check the harness's current non-interactive flags and output f
 These two tasks belong to no milestone and do not hold up a release. The docs describe the code on `main` when the PR opens. Anything that is not built yet is labelled **Planned** with its task id, and is never shown as working. Commands and code samples in the docs must run against today's code. A chart may only show numbers that a command in this repository printed, with that command, the commit and the date under the chart; with no measured data, there is no chart.
 
 ### HC-D1 Onboarding docs
-- Status: todo
+- Status: done (PR #19)
 - Size: M
 - Depends on: none
 - Goal: a README "Quick start" that runs today's library: find agent-config changes with `detectConfigChanges`, lint skills with `lintSkills`, load task files with `loadTasks`, parse a recorded Claude Code transcript with `parseClaudeTranscript`, and render a PR report from recorded runs with `renderReport`. New pages in `docs/`, linked from the README:
