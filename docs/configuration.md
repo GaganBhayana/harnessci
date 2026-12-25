@@ -1,6 +1,6 @@
 # Configuration
 
-What you configure today: task files, the task miner, the Claude Code adapter and the result cache. Settings for the `harnessci run` command (HC-015) and the GitHub Action (HC-016) are **Planned**.
+What you configure today: task files, the task miner, the Claude Code adapter and the result cache. The `harnessci run` command takes its settings as flags; `node src/cli.ts run` with none prints them, and [PLAN.md](PLAN.md#architecture) describes them. Settings for the GitHub Action (HC-016) are **Planned**.
 
 ## Task files
 
@@ -71,4 +71,4 @@ Per-run limits are passed to `run(task, worktree, limits)`: `maxTurns`, `budgetU
 
 ## Cache root
 
-`createFileResultCache({ root })` keeps one JSON file per run in `<root>/.harnessci/cache/`. Entries are believed as they are and keys are hashes of inputs anyone can know, so whoever can write that folder can plant any run's result. Put `root` in a folder the code under review cannot write, such as the runner's temp or tool-cache folder, never in a pull request's checkout: a PR could commit `.harnessci/cache/<hex>.json` whatever `.gitignore` says. `createMemoryResultCache()` keeps entries in memory, for tests.
+`createFileResultCache({ root })` keeps one JSON file per run in `<root>/.harnessci/cache/`. Entries are believed as they are and keys are hashes of inputs anyone can know, so whoever can write that folder can plant any run's result. Put `root` in a folder the code under review cannot write, such as the runner's temp or tool-cache folder, never in a pull request's checkout: a PR could commit `.harnessci/cache/<hex>.json` whatever `.gitignore` says. `harnessci run` keeps its cache in `--cache-dir` (an absolute path, default `~/.cache/harnessci`) and refuses one inside the repository. `createMemoryResultCache()` keeps entries in memory, for tests.

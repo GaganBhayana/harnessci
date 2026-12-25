@@ -23,6 +23,9 @@ flowchart LR
     worktree[runner/worktree.ts<br/>withWorktree]
     adapter[adapters/claude-code.ts<br/>createClaudeCodeAdapter]
     store[cache/store.ts<br/>createFileResultCache]
+    git[run/git.ts<br/>git run environment]
+    run[run/command.ts<br/>runHarness]
+    cli[cli.ts<br/>harnessci run]
   end
   forge[(forge-core<br/>Runner, GitHub REST, Result)]
   skill --> lint
@@ -35,11 +38,22 @@ flowchart LR
   mine --> forge
   worktree --> forge
   adapter --> forge
+  cli --> run
+  cli --> git
+  cli --> adapter
+  cli --> store
+  run --> detect
+  run --> model
+  run --> metrics
+  run --> key
+  run --> report
+  git --> worktree
+  git --> forge
 ```
 
 ## Main flow
 
-This is the flow the parts are built for. Today a caller wires it by hand; the `harnessci run` command that does it (HC-015) and the GitHub Action (HC-016) are **Planned**.
+This is the flow the parts are built for. The `harnessci run` command (`src/cli.ts`, `runHarness` in `src/run/command.ts`) wires it for a base and a head commit of a local clone; the GitHub Action that runs it on pull requests (HC-016) is **Planned**.
 
 ```mermaid
 flowchart TD

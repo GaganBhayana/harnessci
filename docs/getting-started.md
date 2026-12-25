@@ -1,6 +1,6 @@
 # Getting started
 
-HarnessCI is pre-alpha. Today it is a TypeScript library you run from a clone of this repository; the `harnessci run` command (HC-015), the GitHub Action (HC-016) and an npm package are **Planned**.
+HarnessCI is pre-alpha. Today it is a TypeScript library and a `harnessci run` command (`node src/cli.ts run …`) that you run from a clone of this repository; the GitHub Action (HC-016) and an npm package are **Planned**.
 
 ## Requirements
 
