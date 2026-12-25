@@ -179,13 +179,13 @@ async function claudeVersion(settings: Settings): Promise<Result<string, ForgeEr
 }
 
 async function runClaude(settings: Settings, task: Task, worktree: Worktree, limits: RunLimits): Promise<Result<HarnessRun, ForgeError>> {
-  const timeoutMs = checkLimits(limits, task);
+  const timeoutMs = checkRunLimits(limits, task);
   if (typeof worktree?.path !== 'string' || !isAbsolute(worktree.path)) throw new TypeError('worktree.path must be an absolute path');
   const key = settings.parentEnv[settings.modelKeyName];
   if (typeof key !== 'string' || key === '') {
     return err(new ForgeError('UNAUTHORIZED', `${settings.modelKeyName} is not set; Claude Code needs a model key`));
   }
-  const prompt = checkPrompt(task.prompt);
+  const prompt = checkPromptArgument(task.prompt);
   if (!prompt.ok) return prompt;
   return withRunHome(settings.rootDir, async (home) => {
     const commands: CommandContext = {
@@ -237,8 +237,11 @@ function agentExit(output: RunOutput, key: string): AgentExit {
   };
 }
 
-/** Fails with `INVALID_INPUT` for a prompt that cannot be passed as one argument, before anything runs. */
-function checkPrompt(prompt: string): Result<void, ForgeError> {
+/**
+ * Fails with `INVALID_INPUT` for a prompt that cannot be passed as one argument, before anything
+ * runs. Shared by the adapters that pass the prompt on the command line.
+ */
+export function checkPromptArgument(prompt: string): Result<void, ForgeError> {
   if (typeof prompt !== 'string') throw new TypeError('task.prompt must be a string');
   if (prompt.includes('\0')) return err(new ForgeError('INVALID_INPUT', 'the prompt contains a NUL character, which no command-line argument can hold'));
   const bytes = Buffer.byteLength(prompt, 'utf8');
@@ -250,8 +253,8 @@ function checkPrompt(prompt: string): Result<void, ForgeError> {
   return ok(undefined);
 }
 
-/** Throws for limits outside their ranges; returns the agent's timeout in milliseconds. */
-function checkLimits(limits: RunLimits, task: Task): number {
+/** Throws for limits outside their ranges; returns the agent's timeout in milliseconds. Shared by the adapters. */
+export function checkRunLimits(limits: RunLimits, task: Task): number {
   const { maxTurns, budgetUsd } = limits ?? {};
   if (!Number.isSafeInteger(maxTurns) || maxTurns < 1 || maxTurns > MAX_TURNS_LIMIT) {
     throw new RangeError(`maxTurns must be a whole number from 1 to ${MAX_TURNS_LIMIT}, got ${maxTurns}`);

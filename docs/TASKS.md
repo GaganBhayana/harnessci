@@ -132,7 +132,7 @@ Each adapter must check the harness's current non-interactive flags and output f
 - Acceptance: tests with a fake event payload, adapter and HTTP client: no change, report posted then updated, regression fails, a fork PR skipped with no key read.
 
 ### HC-017 Codex CLI adapter
-- Status: todo
+- Status: review
 - Size: M
 - Depends on: HC-012
 - Goal: `src/adapters/codex.ts` implements `HarnessAdapter` for Codex's non-interactive mode and parses its output into the HC-006 event types, with the same private home, scrubbed environment, limits and check step as the Claude Code adapter (`commands.ts`). Unsupported limits are reported, never silently ignored.

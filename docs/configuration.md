@@ -1,6 +1,6 @@
 # Configuration
 
-What you configure today: task files, the task miner, the Claude Code adapter and the result cache. The `harnessci run` command takes its settings as flags; `node src/cli.ts run` with none prints them, and [PLAN.md](PLAN.md#architecture) describes them. Settings for the GitHub Action (HC-016) are **Planned**.
+What you configure today: task files, the task miner, the Claude Code and Codex adapters and the result cache. The `harnessci run` command takes its settings as flags; `node src/cli.ts run` with none prints them, and [PLAN.md](PLAN.md#architecture) describes them. Settings for the GitHub Action (HC-016) are **Planned**.
 
 ## Task files
 
@@ -68,6 +68,21 @@ The format is a small YAML subset, the same as SKILL.md frontmatter: no anchors,
 | `commandTimeoutMs` | 600,000 (10 minutes) | timeout of the task's setup and of its check |
 
 Per-run limits are passed to `run(task, worktree, limits)`: `maxTurns`, `budgetUsd` (0.01 to 1,000) and `timeoutMs` (default the task's `timeoutSec`).
+
+## Codex adapter
+
+`createCodexAdapter(options)` runs `codex exec --json --color never --sandbox workspace-write --skip-git-repo-check [--model <model>] -- <prompt>` in the worktree and parses its JSONL output with `parseCodexTranscript`. `harnessci run` does not use it yet.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `runner` | required | a forge-core `Runner`, created without `inheritEnv` |
+| `codex` | `codex` on `PATH` | the executable |
+| `model` | Codex's own choice | passed as `--model` |
+| `modelKeyName` | `CODEX_API_KEY` | or `OPENAI_API_KEY` |
+| `envAllowlist` | `PATH` | as for Claude Code; `CODEX_HOME` cannot be allowlisted |
+| `parentEnv`, `rootDir`, `commandTimeoutMs` | as for Claude Code | |
+
+Each run gets a private `HOME` with `CODEX_HOME` inside it, so no user-level Codex config is read. Codex has no turn or spending limit: every run lists `maxTurns` and `budgetUsd` in `unenforcedLimits`, and its transcript reports no cost (`costUsd` is null), so `harnessci run` would count each fresh run as spending its whole per-run budget. Only `timeoutMs` is enforced. The output format was taken from Codex's published `exec --json` description; `test/fixtures/codex/success.jsonl` is a sample in that format, not a live recording.
 
 ## Cache root
 
