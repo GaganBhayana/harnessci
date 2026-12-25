@@ -114,7 +114,7 @@ Tasks that need forge-core list it as an external dependency: they wait until fo
 - Acceptance: tests for hit, miss, a corrupt entry, concurrent writes of the same key and that a key can't name a path outside the cache folder.
 
 ### HC-015 CLI `harnessci run`
-- Status: todo
+- Status: done (PR #18)
 - Size: M
 - Depends on: HC-009, HC-012, HC-014
 - Goal: `src/cli.ts` with `harnessci run --base <ref> --head <ref> [--tasks <glob>] [--repeats n] [--budget-usd x] [--smoke]` that detects config changes, picks tasks (smoke mode: 3 tasks, 1 repeat), runs base and head configs through the adapter with the cache, and prints the HC-009 report; exits non-zero only on a significant regression. Arguments parsed with `node:util` `parseArgs`.

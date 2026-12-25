@@ -20,3 +20,5 @@ export * from './runner/worktree.ts';
 export * from './adapters/types.ts';
 export * from './adapters/commands.ts';
 export * from './adapters/claude-code.ts';
+export * from './run/command.ts';
+export * from './run/git.ts';
