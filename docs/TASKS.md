@@ -165,3 +165,29 @@ Each adapter must check the harness's current non-interactive flags and output f
 - Depends on: HC-016
 - Goal: README quick start, `docs/tasks.md` (writing tasks by hand) and `docs/security.md` (the runner is not an isolation boundary; where to run it), per PLAN.
 - Acceptance: a test checks relative links and that the CLI flags named in the docs exist.
+
+## Documentation (owner request, 25 Dec 2026)
+
+These two tasks belong to no milestone and do not hold up a release. The docs describe the code on `main` when the PR opens. Anything that is not built yet is labelled **Planned** with its task id, and is never shown as working. Commands and code samples in the docs must run against today's code. A chart may only show numbers that a command in this repository printed, with that command, the commit and the date under the chart; with no measured data, there is no chart.
+
+### HC-D1 Onboarding docs
+- Status: todo
+- Size: M
+- Depends on: none
+- Goal: a README "Quick start" that runs today's library: find agent-config changes with `detectConfigChanges`, lint skills with `lintSkills`, load task files with `loadTasks`, parse a recorded Claude Code transcript with `parseClaudeTranscript`, and render a PR report from recorded runs with `renderReport`. New pages in `docs/`, linked from the README:
+  - `getting-started.md`: Node 22.18+, the forge-core Git dependency and the offline setup.
+  - `configuration.md`: task files, the miner config, the Claude Code adapter options and the cache root rule.
+  - `troubleshooting.md`: task validation errors, patches that do not apply, adapter statuses and why a report says "no significant change".
+  - `architecture.md`: Mermaid diagrams of the modules and of the main flow (PR → config diff → task set → worktree × config × repeat → transcript → metrics → stats → report).
+  The `harnessci run` CLI (HC-015), PR listing in the miner (HC-013b), the Action, the Codex and OpenCode adapters and the leaderboard (HC-016 to HC-020) are labelled Planned. HC-021 later covers the CLI quick start and security page.
+- Acceptance: a test checks every relative link and anchor in `README.md` and `docs/`. Each Mermaid block uses `flowchart`, `sequenceDiagram`, `classDiagram` or `stateDiagram-v2`, and the PR says it rendered with `mmdc`. Every code sample is a file run by a test, with recorded transcripts and no real model call.
+
+### HC-D2 Use-case guide
+- Status: todo
+- Size: M
+- Depends on: none
+- Goal: `docs/use-cases.md`, linked from the README:
+  - **Individual developer:** they edit `CLAUDE.md` or a skill and want to know whether the agent got better, through lint, hand-written tasks and a report from recorded runs.
+  - **Enterprise team:** a shared skills and AGENTS.md library gated in CI on significant regressions, with mined tasks reviewed before use.
+  Each scenario has an example that runs today, rollout steps (smoke mode first, equal repeats per task), and security notes. These come from PLAN.md: the local runner is not an isolation boundary, the cache root must be outside the PR checkout, and a project `.claude/settings.json` under test can redirect the model endpoint. The cost and pass-rate numbers come only from recorded runs, with their source named. Planned parts are labelled. Charts follow the section rule above.
+- Acceptance: the examples are files run by a test with recorded transcripts. Charts match what the examples print. Links are checked as in HC-D1.
