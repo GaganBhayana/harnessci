@@ -12,6 +12,9 @@
  * run that could not happen. `--budget-usd` is required: every run costs money. The cache folder
  * defaults to `~/.cache/harnessci` and may not be inside the repository, because whoever can write
  * it can plant results (see `src/cache/store.ts`).
+ *
+ * The `--head` config steers an agent that holds the model key and has a shell, so run it only on
+ * heads whose authors you would trust with the key (see `src/run/command.ts`).
  */
 
 import { realpathSync } from 'node:fs';

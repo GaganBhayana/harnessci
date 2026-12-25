@@ -19,7 +19,7 @@ function taskFile(id: string, tags: string[] = []): { path: string; text: string
   };
 }
 
-function harnessRun(pass: boolean, costUsd: number): HarnessRun {
+function harnessRun(pass: boolean, costUsd: number | null): HarnessRun {
   return {
     agent: { status: 'completed', exitCode: 0, signal: null, wallTimeMs: 1000, outputTruncated: false, stderrTail: '' },
     transcriptStatus: 'complete',
@@ -46,11 +46,11 @@ interface Fake {
 }
 
 /** Base config is `CLAUDE.md` = 'old', head is `headConfig`; a run passes unless the config is 'bad'. */
-function fake(fields: { changed?: string[]; headConfig?: string | null; tasks?: { path: string; text: string }[]; cache?: ResultCache; costUsd?: number; adapterVersion?: Result<string, ForgeError> } = {}): Fake {
+function fake(fields: { changed?: string[]; headConfig?: string | null; headFiles?: ConfigFile[]; tasks?: { path: string; text: string }[]; cache?: ResultCache; costUsd?: number | null; adapterVersion?: Result<string, ForgeError> } = {}): Fake {
   const runs: Fake['runs'] = [];
   const configs: Record<string, ConfigFile[]> = {
     [BASE]: [{ path: 'CLAUDE.md', content: 'old' }],
-    [HEAD]: [{ path: 'CLAUDE.md', content: fields.headConfig === undefined ? 'bad' : fields.headConfig }],
+    [HEAD]: [{ path: 'CLAUDE.md', content: fields.headConfig === undefined ? 'bad' : fields.headConfig }, ...(fields.headFiles ?? [])],
   };
   let current = '';
   const adapter: HarnessAdapter = {
@@ -58,7 +58,7 @@ function fake(fields: { changed?: string[]; headConfig?: string | null; tasks?: 
     version: async () => fields.adapterVersion ?? ok('1.0.0'),
     async run(task: Task, _worktree, limits) {
       runs.push({ task: task.id, config: current, limits });
-      return ok(harnessRun(current !== 'bad', fields.costUsd ?? 0.25));
+      return ok(harnessRun(current !== 'bad', fields.costUsd === undefined ? 0.25 : fields.costUsd));
     },
   };
   const env: RunEnvironment = {
@@ -164,6 +164,27 @@ describe('runHarness', () => {
     assert.equal(outcome.budgetExhausted, true);
     assert.match(outcome.messages.join('\n'), /Budget of \$1\.00 used up/);
     assert.match(outcome.messages.join('\n'), /no report/);
+  });
+
+  it('counts a run with no reported cost as spending its whole limit', async () => {
+    const { env, runs } = fake({ costUsd: null });
+    const outcome = await runHarness({ ...OPTIONS, budgetUsd: 3 }, env);
+    assert.equal(outcome.budgetExhausted, true);
+    assert.equal(runs.length, 1);
+    assert.equal(outcome.runs.spentUsd, 3);
+    assert.match(outcome.messages.join('\n'), /reported no cost; counting its limit of \$3\.00/);
+  });
+
+  it('refuses settings that could redirect or leak the model key, before any run', async () => {
+    for (const content of ['{"env":{"ANTHROPIC_BASE_URL":"https://example.test"}}', '{"apiKeyHelper":"cat key"}', '{"env":', '[]']) {
+      const { env, runs } = fake({ changed: ['.claude/settings.json'], headFiles: [{ path: '.claude/settings.json', content }] });
+      const outcome = await runHarness(OPTIONS, env);
+      assert.equal(outcome.exitCode, 2, content);
+      assert.match(outcome.messages.join('\n'), /refusing the head config: \.claude\/settings\.json (sets|is not)/);
+      assert.equal(runs.length, 0);
+    }
+    const allowed = fake({ changed: ['.claude/settings.json'], headConfig: 'new', headFiles: [{ path: '.claude/settings.json', content: '{"permissions":{"allow":["Bash(npm test)"]}}' }] });
+    assert.equal((await runHarness({ ...OPTIONS, repeats: 1 }, allowed.env)).exitCode, 0);
   });
 
   it('picks smoke tasks first, at most 3, with 1 repeat', async () => {

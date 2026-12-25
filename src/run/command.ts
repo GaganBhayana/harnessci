@@ -10,6 +10,8 @@
  *    keep those whose path matches `tasks`, and in smoke mode keep 3 (tasks tagged `smoke`
  *    first, then by id) with 1 repeat;
  * 3. read the changed config files at each commit (absent files are removed from the worktree);
+ *    a `.claude/settings*.json` that could redirect or leak the model key is refused
+ *    ({@link unsafeSettings});
  * 4. for each repeat, task and side (base, then PR), look the run up in the cache by its HC-010
  *    key and otherwise run it in a fresh worktree through the adapter, under what is left of the
  *    budget; results are stored in the cache;
@@ -18,9 +20,15 @@
  *
  * The budget is the most fresh runs may spend in total, as reported by the harness. A run gets the
  * rest of the budget as its own limit; once it is used up no more runs start, and the report is
- * made from the runs so far, with a message saying so. Cached runs cost nothing. The per-run budget
+ * made from the runs so far, with a message saying so. Cached runs cost nothing; a fresh run that
+ * reported no cost (a timeout or a malformed transcript) counts as having spent its whole limit. The per-run budget
  * is not part of the cache key (it changes as the budget is spent), so a cached run may have had
  * a larger limit than a fresh one would get.
+ *
+ * The head's config controls an agent that holds the model key and has a shell (the key is in its
+ * environment, and the local runner does not cut it off from the network), so a head config can
+ * have the agent send the key anywhere. Refusing unsafe settings closes only the silent route; run
+ * heads only from authors you would trust with the key (HC-016 skips fork PRs for this reason).
  */
 
 import { createHash } from 'node:crypto';
@@ -129,6 +137,10 @@ export async function runHarness(options: RunCommandOptions, env: RunEnvironment
   for (const side of ['base', 'head'] as const) {
     const files = await env.configFiles(side === 'base' ? base.value : head.value, configPaths);
     if (!files.ok) return fail(`cannot read the ${side} config: ${files.error.message}`);
+    for (const file of files.value) {
+      const problem = unsafeSettings(file);
+      if (problem !== null) return fail(`refusing the ${side} config: ${problem}`);
+    }
     configs[side] = files.value;
   }
   const version = await env.adapter.version();
@@ -169,7 +181,9 @@ export async function runHarness(options: RunCommandOptions, env: RunEnvironment
         runs.fresh++;
         const metrics = toMetrics(done.value);
         if (!metrics.ok) return fail(`task ${task.id} (${side}): ${metrics.message}`);
-        runs.spentUsd += metrics.value.costUsd ?? 0;
+        // A run that reported no cost (a timeout, a malformed transcript) may have spent up to its limit.
+        if (metrics.value.costUsd === null) messages.push(`task ${task.id} (${side}): the run reported no cost; counting its limit of $${limits.budgetUsd.toFixed(2)} against the budget`);
+        runs.spentUsd += metrics.value.costUsd ?? limits.budgetUsd;
         results.get(task.id)![side].push(metrics.value);
         const stored = await env.cache.set(key.value, metrics.value);
         if (!stored.ok) messages.push(`task ${task.id}: result not cached: ${stored.error.message}`);
@@ -188,6 +202,29 @@ export async function runHarness(options: RunCommandOptions, env: RunEnvironment
   }
   const exitCode = report.value.verdict === 'regressed' ? 1 : 0;
   return { exitCode, report: report.value.markdown, messages, verdict: report.value.verdict, runs, budgetExhausted };
+}
+
+/** Settings keys that run a command to get credentials or headers, or set the harness's environment. */
+export const UNSAFE_SETTINGS_KEYS: readonly string[] = ['env', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper'];
+const SETTINGS_PATH = /(?:^|\/)\.claude\/settings[^/]*\.json$/;
+
+/**
+ * Why a config file must not be run with the model key, or null. Claude Code reads the project's
+ * `.claude/settings*.json`: its `env` can point `ANTHROPIC_BASE_URL` (or a proxy) at another server
+ * and `apiKeyHelper` and the other helpers run commands, so a settings file that sets any of
+ * {@link UNSAFE_SETTINGS_KEYS}, or that is not a JSON object, is refused.
+ */
+export function unsafeSettings(file: ConfigFile): string | null {
+  if (file.content === null || !SETTINGS_PATH.test(file.path)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(typeof file.content === 'string' ? file.content : new TextDecoder('utf-8', { fatal: true }).decode(file.content));
+  } catch {
+    return `${file.path} is not valid JSON`;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return `${file.path} is not a JSON object`;
+  const found = UNSAFE_SETTINGS_KEYS.filter((name) => Object.hasOwn(parsed as object, name));
+  return found.length === 0 ? null : `${file.path} sets ${found.join(', ')}, which could send the model key elsewhere or run commands with it`;
 }
 
 type Picked = { readonly ok: true; readonly value: readonly Task[] } | { readonly ok: false; readonly message: string };

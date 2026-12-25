@@ -30,8 +30,20 @@ const TASK = 'id: fix-a\ntitle: Fix a\nprompt: Make a.txt say fixed\nrepoRef: ma
 function passingRun(): HarnessRun {
   return {
     agent: { status: 'completed', exitCode: 0, signal: null, wallTimeMs: 5, outputTruncated: false, stderrTail: '' },
-    transcriptStatus: 'malformed',
-    transcript: { ok: false, issues: [{ code: 'too-large', message: 'x' }] },
+    transcriptStatus: 'complete',
+    transcript: {
+      ok: true,
+      value: {
+        events: [],
+        issues: [],
+        droppedIssues: 0,
+        summary: {
+          sessionId: null, model: null, completed: true, isError: false, subtype: 'success',
+          tokens: { input: 1, output: 1, cacheRead: 0, cacheCreation: 0 }, tokensSource: 'result',
+          costUsd: 0.01, numTurns: 1, durationMs: 5, toolCalls: 0, toolCounts: [], toolErrors: 0, skills: [],
+        },
+      },
+    },
     check: { status: 'passed', exitCode: 0, expectExit: 0, wallTimeMs: 1, outputTruncated: false, outputTail: '' },
   };
 }
