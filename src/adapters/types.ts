@@ -92,7 +92,16 @@ export interface HarnessRun {
    */
   readonly transcript: TranscriptResult;
   readonly check: CheckRun;
+  /**
+   * Limits the harness could not enforce on this run, such as `maxTurns` and `budgetUsd` for
+   * Codex, which has no flags for them. Absent or empty when every limit was passed on. The
+   * agent timeout is always enforced, by the runner.
+   */
+  readonly unenforcedLimits?: readonly UnenforcedLimit[];
 }
+
+/** A {@link RunLimits} field a harness has no way to enforce. */
+export type UnenforcedLimit = 'maxTurns' | 'budgetUsd';
 
 /** One agent harness, run headless. */
 export interface HarnessAdapter {

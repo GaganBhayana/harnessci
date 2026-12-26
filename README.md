@@ -53,7 +53,7 @@ console.log(`report verdict: ${report.value.verdict}`);
 
 It prints the two config changes, three lint findings for the vague skill (two warnings and a `missing-reference` error), the task id, the transcript's summary and `report verdict: no-significant-change`: two runs a side are too few to call a change.
 
-The `harnessci run` command (HC-015) is on `main`: in a clone, `node src/cli.ts run --base <ref> --head <ref> --budget-usd <x>` runs the tasks against both commits and prints the report (see [PLAN.md](docs/PLAN.md#architecture)); its quick start and security page (HC-021) are **Planned**. Listing merged PRs in the miner (HC-013b), the Codex and OpenCode adapters (HC-017, HC-018) and the leaderboard (HC-020) are **Planned**. The GitHub Action (HC-016) runs it on pull requests: see [docs/action.md](docs/action.md).
+The `harnessci run` command (HC-015) is on `main`: in a clone, `node src/cli.ts run --base <ref> --head <ref> --budget-usd <x>` runs the tasks against both commits and prints the report (see [PLAN.md](docs/PLAN.md#architecture)); its quick start and security page (HC-021) are **Planned**. Listing merged PRs in the miner (HC-013b), the OpenCode adapter (HC-018) and the leaderboard (HC-020) are **Planned**. The Codex adapter (`createCodexAdapter`, HC-017) is in the library; `harnessci run` still uses Claude Code. The GitHub Action (HC-016) runs `harnessci run` on pull requests: see [docs/action.md](docs/action.md).
 
 More: [configuration](docs/configuration.md), [architecture](docs/architecture.md), [troubleshooting](docs/troubleshooting.md).
 
