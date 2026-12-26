@@ -1,6 +1,6 @@
 # Configuration
 
-What you configure today: task files, the task miner, the Claude Code and Codex adapters and the result cache. The `harnessci run` command takes its settings as flags; `node src/cli.ts run` with none prints them, and [PLAN.md](PLAN.md#architecture) describes them. Settings for the GitHub Action (HC-016) are **Planned**.
+What you configure today: task files, the task miner, the Claude Code and Codex adapters and the result cache. The `harnessci run` command takes its settings as flags; `node src/cli.ts run` with none prints them, and [PLAN.md](PLAN.md#architecture) describes them. The GitHub Action's inputs are in [action.md](action.md).
 
 ## Task files
 
