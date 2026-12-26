@@ -22,3 +22,4 @@ export * from './adapters/commands.ts';
 export * from './adapters/claude-code.ts';
 export * from './run/command.ts';
 export * from './run/git.ts';
+export * from './action/main.ts';
