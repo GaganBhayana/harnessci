@@ -53,7 +53,7 @@ flowchart LR
 
 ## Main flow
 
-This is the flow the parts are built for. The `harnessci run` command (`src/cli.ts`, `runHarness` in `src/run/command.ts`) wires it for a base and a head commit of a local clone; the GitHub Action that runs it on pull requests (HC-016) is **Planned**.
+This is the flow the parts are built for. The `harnessci run` command (`src/cli.ts`, `runHarness` in `src/run/command.ts`) wires it for a base and a head commit of a local clone; the GitHub Action (`action.yml`, `src/action/main.ts`, see [action.md](action.md)) runs it on pull requests and comments the report.
 
 ```mermaid
 flowchart TD
