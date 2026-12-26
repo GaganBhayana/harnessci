@@ -125,7 +125,7 @@ Tasks that need forge-core list it as an external dependency: they wait until fo
 Each adapter must check the harness's current non-interactive flags and output format when it is built, and record a sample as a fixture.
 
 ### HC-016 GitHub Action and PR comment
-- Status: review
+- Status: review (PR #21)
 - Size: M
 - Depends on: HC-015
 - Goal: `action.yml` and `src/action/main.ts` run `harnessci run` for the PR's base and head, exit early when no agent config changed, post or update one sticky comment with the HC-009 report through forge-core's GitHub client, and fail the check only on a significant regression. Runs are skipped for PRs from forks, which must never receive the model key; `docs/action.md` has the workflow with minimal permissions.
