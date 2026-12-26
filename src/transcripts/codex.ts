@@ -10,7 +10,7 @@
  *   `agent_message` or `reasoning` (`text`), `command_execution` (`command`,
  *   `aggregated_output`, `exit_code`, `status`), `file_change` (`changes`, `status`),
  *   `mcp_tool_call` (`server`, `tool`, `status`), `web_search` (`query`), `todo_list` or `error`;
- * - `error` with `message` for a stream error.
+ * - `error` with `message` for a stream error, which Codex may retry within the turn.
  *
  * {@link parseCodexTranscript} turns those lines into the same events and summary as
  * `parseClaudeTranscript` (see `src/transcripts/claude.ts`), so metrics and reports treat both
@@ -18,8 +18,10 @@
  * web search or todo list is a `tool-call` named `shell`, `apply_patch`, `mcp__<server>__<tool>`,
  * `web_search` or `todo_list`; the first three also get a `tool-result` (an error when the item
  * failed or the command exited non-zero). Codex prints no result line: the parser adds a `result`
- * event once the last turn has ended, with tokens summed over `turn.completed` lines. Codex
- * reports neither cost nor agent turns, so `costUsd` and `numTurns` are always null.
+ * event once the last turn has ended, with tokens summed over `turn.completed` lines. A top-level
+ * `error` becomes a `text` event with its message and does not end the turn; it makes the result
+ * an error only when no turn ends after it. Codex reports neither cost nor agent turns, so
+ * `costUsd` and `numTurns` are always null.
  *
  * Like the Claude parser, it never throws on bad input: malformed lines and unknown types are
  * issues with their line number, and only input over the size or line limits is rejected whole.
@@ -66,6 +68,8 @@ class CodexState {
   openTurn = false;
   turnsEnded = 0;
   lastTurnLine = 0;
+  /** Line of the last top-level `error`; 0 when there is none. */
+  lastErrorLine = 0;
   failed = false;
   readonly tokens = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
 
@@ -96,8 +100,13 @@ class CodexState {
         this.readTurnUsage(value.usage, line);
         return;
       case 'turn.failed':
-      case 'error':
         this.endTurn(line, true);
+        return;
+      case 'error':
+        // Codex also reports errors it retries this way, so the turn can still end well; only
+        // turn lines end a turn. The message is kept, since it may be the only reason given.
+        this.events.push({ kind: 'text', line, messageId: null, parentToolUseId: null, text: str(value.message) ?? '' });
+        this.lastErrorLine = line;
         return;
       case 'item.completed':
         this.readItem(value.item, line);
@@ -187,11 +196,14 @@ class CodexState {
   }
 
   finish(): ParsedTranscript {
-    const completed = this.turnsEnded > 0 && !this.openTurn;
+    // An error after the last turn ended (or outside any turn) is fatal: Codex stopped on it.
+    const fatalError = this.lastErrorLine > this.lastTurnLine;
+    if (fatalError && !this.openTurn) this.failed = true;
+    const completed = (this.turnsEnded > 0 || fatalError) && !this.openTurn;
     if (completed) {
       this.events.push({
         kind: 'result',
-        line: this.lastTurnLine,
+        line: Math.max(this.lastTurnLine, this.lastErrorLine),
         subtype: this.failed ? 'error' : 'success',
         isError: this.failed,
         numTurns: null,
@@ -252,8 +264,9 @@ function str(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** A whole, non-negative count. Safe integers only, so sums over the line limit stay finite. */
 function count(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : null;
 }
 
 function fail(code: TranscriptIssueCode, message: string): TranscriptResult {

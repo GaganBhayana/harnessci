@@ -34,6 +34,43 @@ describe('parseCodexTranscript', () => {
     assert.equal(parsed.value.summary.subtype, 'error');
   });
 
+  it('keeps a stream error as text and does not fail a turn that then completes', () => {
+    const text = [
+      '{"type":"turn.started"}',
+      '{"type":"error","message":"Reconnecting... 1/5"}',
+      '{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"done"}}',
+      '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}',
+    ].join('\n');
+    const parsed = parseCodexTranscript(text);
+    assert.ok(parsed.ok);
+    assert.equal(parsed.value.summary.completed, true);
+    assert.equal(parsed.value.summary.isError, false);
+    assert.deepEqual(parsed.value.events.filter((e) => e.kind === 'text').map((e) => e.kind === 'text' && [e.line, e.text]), [[2, 'Reconnecting... 1/5'], [3, 'done']]);
+    assert.equal(parsed.value.events.at(-1)?.line, 4);
+  });
+
+  it('fails the result on an error no turn ends after, and stays incomplete while the turn is open', () => {
+    const fatal = parseCodexTranscript('{"type":"thread.started","thread_id":"t"}\n{"type":"error","message":"model not found"}\n');
+    assert.ok(fatal.ok);
+    assert.equal(fatal.value.summary.completed, true);
+    assert.equal(fatal.value.summary.isError, true);
+    const result = fatal.value.events.at(-1);
+    assert.ok(result?.kind === 'result');
+    assert.equal(result.line, 2);
+    const open = parseCodexTranscript('{"type":"turn.started"}\n{"type":"error","message":"Reconnecting... 1/5"}\n');
+    assert.ok(open.ok);
+    assert.equal(open.value.summary.completed, false);
+    assert.ok(open.value.issues.some((i) => i.code === 'no-result'));
+  });
+
+  it('takes only whole token counts, so the sums stay finite', () => {
+    const huge = '{"type":"turn.completed","usage":{"input_tokens":1e308,"cached_input_tokens":1.5,"output_tokens":9007199254740991}}';
+    const parsed = parseCodexTranscript(`${huge}\n${huge}\n`);
+    assert.ok(parsed.ok);
+    assert.deepEqual(parsed.value.summary.tokens, { input: 0, output: 2 * 9007199254740991, cacheRead: 0, cacheCreation: 0 });
+    assert.ok(Object.values(parsed.value.summary.tokens).every(Number.isFinite));
+  });
+
   it('has no result while a turn is still open', () => {
     const parsed = parseCodexTranscript(fixture('success.jsonl').split('\n').slice(0, 5).join('\n'));
     assert.ok(parsed.ok);
