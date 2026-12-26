@@ -82,7 +82,7 @@ Per-run limits are passed to `run(task, worktree, limits)`: `maxTurns`, `budgetU
 | `envAllowlist` | `PATH` | as for Claude Code; `CODEX_HOME` cannot be allowlisted |
 | `parentEnv`, `rootDir`, `commandTimeoutMs` | as for Claude Code | |
 
-Each run gets a private `HOME` with `CODEX_HOME` inside it, so no user-level Codex config is read. Codex has no turn or spending limit: every run lists `maxTurns` and `budgetUsd` in `unenforcedLimits`, and its transcript reports no cost (`costUsd` is null), so `harnessci run` would count each fresh run as spending its whole per-run budget. Only `timeoutMs` is enforced. The output format was taken from Codex's published `exec --json` description; `test/fixtures/codex/success.jsonl` is a sample in that format, not a live recording.
+Each run gets a private `HOME` with `CODEX_HOME` inside it, so no user-level Codex config is read. Codex has no turn or spending limit: every run lists `maxTurns` and `budgetUsd` in `unenforcedLimits`, and its transcript reports no cost (`costUsd` is null), so `harnessci run` would count each fresh run as spending its whole per-run budget. Nothing stops a run from spending more than that, so the counted amount is a floor, not a cap: only `timeoutMs` is enforced. The output format was taken from Codex's published `exec --json` description; `test/fixtures/codex/success.jsonl` is a sample in that format, not a live recording.
 
 ## Cache root
 
