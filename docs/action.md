@@ -12,6 +12,9 @@ on:
 permissions:
   contents: read
   pull-requests: write
+concurrency:
+  group: harnessci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   harnessci:
     runs-on: ubuntu-latest
@@ -19,6 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - run: npm install -g @anthropic-ai/claude-code
       - uses: GaganBhayana/harnessci@main
         with:
@@ -29,8 +33,11 @@ jobs:
 ```
 
 - `fetch-depth: 0` gives the job both the base and the head commit.
-- `pull-requests: write` lets the job token post the comment; nothing else needs write access.
-- Use `pull_request`, never `pull_request_target`: the head's config steers an agent that holds the model key.
+- `persist-credentials: false` keeps the job token out of `.git/config`. The agent works in git worktrees of this checkout, which share that config, so with the default any `git config -l` it runs would print the token.
+- `pull-requests: write` lets the job token post the comment; nothing else needs write access. Keep it that small: the agent runs as the same user as the action, so it can still read the token from the action's process environment.
+- `concurrency` cancels the run for an older push when a new one arrives, so you do not pay for reports nobody reads. Without it, a run that finishes late still does not replace a newer report (see below).
+- Use `pull_request`, never `pull_request_target`: the head's config steers an agent that holds the model key. The action refuses every other event: with `pull_request_review` or a comment event, anyone who can comment could start paid runs.
+- The action sets up Node 22 with `actions/setup-node`, which stays on the `PATH` for the job's later steps.
 
 ## Inputs
 
@@ -50,9 +57,9 @@ The inputs go through the same checks as the `harnessci run` flags. They reach t
 
 ## What it does
 
-1. Reads the event payload. A PR whose head is in another repository (a fork, or a deleted fork) is skipped with a notice before anything reads the model key or starts a harness. A fork's config could otherwise make the agent send the key anywhere.
+1. Refuses any event but `pull_request` and `pull_request_target`, then reads the event payload. A PR whose head is in another repository (a fork, or a deleted fork) is skipped with a notice before anything reads the model key or starts a harness. A fork's config could otherwise make the agent send the key anywhere.
 2. With no agent-config change between the base and head commits, it exits 0 and posts nothing.
-3. Otherwise it runs the tasks, writes the report to the job summary, and creates or updates the comment that starts with `<!-- harnessci:report -->`. Only a comment by `comment-author` is updated, so a pasted marker cannot take it over.
+3. Otherwise it runs the tasks, writes the report to the job summary, and creates or updates the comment that starts with `<!-- harnessci:report -->`. Only a comment by `comment-author` is updated, so a pasted marker cannot take it over. If the PR's head moved on while the tasks ran, the comment is left alone (a notice says so): a newer run reports on the newer commit.
 4. Exit code: 1 on a significant regression, 2 when the run or the comment could not happen, 0 otherwise.
 
 The runner is not an isolation boundary: run the action only on PRs from people you would trust with the model key (see [PLAN.md](PLAN.md)).
