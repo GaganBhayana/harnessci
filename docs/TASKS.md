@@ -166,6 +166,20 @@ Each adapter must check the harness's current non-interactive flags and output f
 - Goal: README quick start, `docs/tasks.md` (writing tasks by hand) and `docs/security.md` (the runner is not an isolation boundary; where to run it), per PLAN.
 - Acceptance: a test checks relative links and that the CLI flags named in the docs exist.
 
+### HC-022 Run agents in the forge-core Docker runner
+- Status: todo
+- Size: M
+- Depends on: HC-012, HC-015, HC-017; external: forge-core v0.4.0 tag (Docker runner)
+- Goal: PLAN's security requirement says agents run with no secrets in throwaway worktrees, and today the local runner is not an isolation boundary. `harnessci run --sandbox docker --image <name@sha256:…>` runs the task's `setup`, the agent and the `check` through forge-core's `createDockerRunner` instead of the local runner: the worktree is the mounted work folder, the root file system is read-only, the user is non-root, the private home is inside the container, and only the agent step gets network (it must reach the model API) while `setup` and `check` run with `network: 'none'`. The image is pinned by digest and is the user's to build; `docs/security.md` (HC-021; this task creates the page if HC-021 has not landed yet) gets a sample Dockerfile for Claude Code and Codex and says plainly what is still open (the agent's network is not filtered, and the model key is in its environment). `--sandbox local` stays the default and the report says which sandbox ran. Move the forge-core pin to v0.4.0.
+- Acceptance: tests with a fake `docker` CLI (as forge-core's Docker runner tests do) check the arguments for each step, network off for `setup` and `check`, the model key passed only to the agent step and only by variable name, an image without a digest refused before anything runs, and the sandbox named in the report.
+
+### HC-023 Leaderboard task set and runs
+- Status: todo
+- Size: M
+- Depends on: HC-015, HC-020
+- Goal: HC-020 ranks result files on a fixed task set; this task makes both. `leaderboard/tasks/` holds a small fixed set of hand-written YAML tasks (HC-004 format) on public repositories pinned by commit, each with its licence and source noted, and `leaderboard/entries.json` lists the skills and plugins to compare (name, source URL pinned to a commit, and the files to install). `harnessci leaderboard run --entries <file> --budget-usd <x> --repeats n` runs every entry against the task set through the same adapter, worktree, cache and budget code as `harnessci run`, and writes one versioned result file per entry for HC-020. Entries are untrusted: an entry's files may only land in its config paths (the HC-011 path rules), and a source that is not `https` or not pinned to a commit is refused.
+- Acceptance: tests with a fake adapter for a full run of two entries, the budget running out partway (results so far kept and marked partial), a cached rerun that makes no adapter calls, an entry with a path outside its config folder refused and an unpinned source refused.
+
 ## Documentation (owner request, 25 Dec 2026)
 
 These two tasks belong to no milestone and do not hold up a release. The docs describe the code on `main` when the PR opens. Anything that is not built yet is labelled **Planned** with its task id, and is never shown as working. Commands and code samples in the docs must run against today's code. A chart may only show numbers that a command in this repository printed, with that command, the commit and the date under the chart; with no measured data, there is no chart.
