@@ -1,0 +1,62 @@
+name: HarnessCI
+description: Run the repository's agent tasks with the base and the PR's agent config and comment the comparison on the PR.
+author: Gagan Bhayana
+inputs:
+  budget-usd:
+    description: Most the fresh runs may spend in total, in US dollars (required; every run costs money).
+    required: true
+  tasks:
+    description: Glob over task file paths under harness/tasks/. All tasks when empty.
+    required: false
+    default: ''
+  repeats:
+    description: Repeats per task and side (1 to 100). Defaults to 3. Leave empty with smoke.
+    required: false
+    default: ''
+  smoke:
+    description: "true runs 3 tasks once each."
+    required: false
+    default: 'false'
+  max-turns:
+    description: Agent turns per run. Defaults to 30.
+    required: false
+    default: ''
+  model:
+    description: Model id passed to Claude Code. Claude Code's own choice when empty.
+    required: false
+    default: ''
+  cache-dir:
+    description: Absolute folder for cached runs, outside the checkout.
+    required: false
+    default: ${{ runner.temp }}/harnessci-cache
+  github-token:
+    description: Token used to post the report comment; needs pull-requests write.
+    required: false
+    default: ${{ github.token }}
+  comment-author:
+    description: Login that owns the sticky comment; only its comment is updated.
+    required: false
+    default: github-actions[bot]
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Install HarnessCI
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm install --omit=dev --no-audit --no-fund
+    - name: Run HarnessCI
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/src/action/main.ts"
+      env:
+        HARNESSCI_BUDGET_USD: ${{ inputs.budget-usd }}
+        HARNESSCI_TASKS: ${{ inputs.tasks }}
+        HARNESSCI_REPEATS: ${{ inputs.repeats }}
+        HARNESSCI_SMOKE: ${{ inputs.smoke }}
+        HARNESSCI_MAX_TURNS: ${{ inputs.max-turns }}
+        HARNESSCI_MODEL: ${{ inputs.model }}
+        HARNESSCI_CACHE_DIR: ${{ inputs.cache-dir }}
+        HARNESSCI_GITHUB_TOKEN: ${{ inputs.github-token }}
+        HARNESSCI_COMMENT_AUTHOR: ${{ inputs.comment-author }}
