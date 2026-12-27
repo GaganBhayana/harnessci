@@ -3,14 +3,17 @@
  *
  * {@link runAction} does the whole job for one `pull_request` event:
  *
- * 1. read the event payload from `GITHUB_EVENT_PATH` (untrusted JSON, size-capped);
+ * 1. refuse any event but `pull_request` (and `pull_request_target`, whose fork PRs step 2 skips):
+ *    a review or comment event lets anyone who can comment start paid runs;
+ *    read the event payload from `GITHUB_EVENT_PATH` (untrusted JSON, size-capped);
  * 2. skip a PR whose head is in another repository (a fork) before anything reads the model key
  *    or builds an adapter: its config would steer an agent that holds the key;
  * 3. run `harnessci run` for the PR's base and head commits with the action's inputs (the same
  *    validation as the CLI, see `parseRunArgs`);
  * 4. with no agent-config change, stop there and post nothing;
  * 5. otherwise create or update one sticky comment with the HC-009 report through forge-core's
- *    GitHub client (`upsertStickyComment`, marker {@link COMMENT_MARKER});
+ *    GitHub client (`upsertStickyComment`, marker {@link COMMENT_MARKER}), unless the PR's head
+ *    moved during the run: a slow run for an older push must not replace a newer report;
  * 6. exit 1 only on a significant regression, 2 when the run or the comment could not happen.
  *
  * Inputs come as `HARNESSCI_*` environment variables, set by the composite action from its
@@ -36,6 +39,8 @@ export const MAX_EVENT_BYTES = 10 * 1024 * 1024;
 const SHA = /^[0-9a-f]{40}$/;
 const FULL_NAME = /^([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100})$/;
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?$/;
+/** Events the action runs for. */
+export const PULL_REQUEST_EVENTS: readonly string[] = ['pull_request', 'pull_request_target'];
 
 /** The parts of a `pull_request` event the action uses. */
 export interface PullRequestEvent {
@@ -63,10 +68,13 @@ export interface ActionDeps {
   readonly report?: (markdown: string) => void;
 }
 
-/** How the action ended. */
+/**
+ * How the action ended. `superseded`: the PR's head moved during the run, so the report (for an
+ * older commit) was not posted; the exit code still reflects that commit's result.
+ */
 export interface ActionOutcome {
   readonly exitCode: 0 | 1 | 2;
-  readonly status: 'skipped-fork' | 'no-change' | 'commented' | 'failed';
+  readonly status: 'skipped-fork' | 'no-change' | 'commented' | 'superseded' | 'failed';
   readonly comment?: 'created' | 'updated' | 'unchanged';
 }
 
@@ -116,6 +124,10 @@ export async function runAction(deps: ActionDeps): Promise<ActionOutcome> {
     deps.log(`::error::${oneLine(message)}`);
     return { exitCode: 2, status: 'failed' };
   };
+  const eventName = deps.env['GITHUB_EVENT_NAME'] ?? '';
+  if (!PULL_REQUEST_EVENTS.includes(eventName)) {
+    return failed(`run the action on pull_request events, not ${eventName === '' ? 'an unnamed event' : eventName.slice(0, 50)}: other events let people who cannot push start paid runs`);
+  }
   const eventPath = deps.env['GITHUB_EVENT_PATH'];
   if (eventPath === undefined || eventPath === '') return failed('GITHUB_EVENT_PATH is not set; run this as a GitHub Action');
   const text = await readEvent(eventPath);
@@ -148,9 +160,16 @@ export async function runAction(deps: ActionDeps): Promise<ActionOutcome> {
 
   const [owner, repo] = event.value.baseRepo.split('/') as [string, string];
   const rest: GitHubRest = createGitHubRest({ http: deps.http ?? createFetchClient(), token, userAgent: 'harnessci' });
+  const current = await rest.getPullRequest({ owner, repo }, event.value.number);
+  if (!current.ok) {
+    deps.log(`::warning::could not check whether pull request #${event.value.number} moved on (${current.error.code}); posting the report anyway`);
+  } else if (current.value.head.sha !== event.value.headSha) {
+    deps.log(`::notice::pull request #${event.value.number} moved to ${short(current.value.head.sha)} during the run; the report for ${short(event.value.headSha)} is not posted over the newer run's`);
+    return { exitCode: outcome.exitCode, status: 'superseded' };
+  }
   const comment = await upsertStickyComment(rest, { owner, repo, number: event.value.number }, COMMENT_MARKER, outcome.report, { author });
   if (!comment.ok) {
-    deps.log(`::error::could not post the report comment (${comment.error.code})`);
+    deps.log(`::error::${oneLine(`could not post the report comment (${comment.error.code}): ${describe(comment.error)}`)}`);
     return { exitCode: outcome.exitCode === 1 ? 1 : 2, status: 'failed' };
   }
   if (outcome.exitCode === 1) deps.log('::error::significant regression; see the report comment');
@@ -169,6 +188,17 @@ async function readEvent(path: string): Promise<Result<string, ForgeError>> {
 
 function input(env: Readonly<Record<string, string | undefined>>, name: string): string {
   return (env[`HARNESSCI_${name}`] ?? '').trim();
+}
+
+/** The error's message and, for an API error, GitHub's own message (for example a missing scope). */
+function describe(error: ForgeError): string {
+  const github = field(error.details, 'githubMessage');
+  return typeof github === 'string' ? `${error.message}: ${github.slice(0, 300)}` : error.message;
+}
+
+/** The first 12 characters of a commit id, or a placeholder for anything that is not one. */
+function short(sha: string): string {
+  return SHA.test(sha) ? sha.slice(0, 12) : '(not a commit id)';
 }
 
 function field(value: unknown, name: string): unknown {

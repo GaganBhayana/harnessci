@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ok } from 'forge-core';
@@ -78,11 +78,21 @@ function factory(fields: { changed?: string[]; headConfig?: string } = {}): { ma
   return { make, calls };
 }
 
-/** A GitHub API with one comment list per PR; records what was posted. */
-function github(existing: { id: number; body: string; login: string }[] = []) {
+function pullRequest(headSha: string): unknown {
+  return {
+    id: 1, number: 7, title: 't', body: null, state: 'open', html_url: 'https://github.com/acme/widgets/pull/7',
+    user: { login: 'dev', id: 2, type: 'User' },
+    head: { ref: 'feature', sha: headSha, repo: { full_name: 'acme/widgets' } },
+    base: { ref: 'main', sha: BASE },
+  };
+}
+
+/** A GitHub API with one comment list per PR and the PR itself; records what was posted. */
+function github(existing: { id: number; body: string; login: string }[] = [], headSha: string = HEAD) {
   const posted: { method: string; body: string }[] = [];
   const http = new FakeHttpClient((request: HttpRequest) => {
     const comment = (id: number, body: string, login = BOT) => ({ id, body, html_url: `https://github.com/acme/widgets/pull/7#issuecomment-${id}`, user: { login, id: 1, type: 'Bot' } });
+    if (request.method === 'GET' && /\/pulls\/7$/.test(request.url)) return jsonResponse(200, pullRequest(headSha));
     if (request.method === 'GET') return jsonResponse(200, existing.map((c) => comment(c.id, c.body, c.login)));
     const body = String((JSON.parse(String(request.body)) as { body: string }).body);
     posted.push({ method: request.method, body });
@@ -105,7 +115,7 @@ describe('runAction', () => {
     await writeFile(path, JSON.stringify(event));
     const lines: string[] = [];
     return {
-      env: { GITHUB_EVENT_PATH: path, HARNESSCI_BUDGET_USD: '50', HARNESSCI_REPEATS: '5', HARNESSCI_GITHUB_TOKEN: 'ghs_test', ...env },
+      env: { GITHUB_EVENT_PATH: path, GITHUB_EVENT_NAME: 'pull_request', HARNESSCI_BUDGET_USD: '50', HARNESSCI_REPEATS: '5', HARNESSCI_GITHUB_TOKEN: 'ghs_test', ...env },
       cwd: dir,
       log: (line) => lines.push(line),
       lines,
@@ -187,6 +197,71 @@ describe('runAction', () => {
     assert.equal(outcome.exitCode, 1);
     assert.equal(outcome.status, 'failed');
     assert.ok(d.lines.some((line) => line.includes('could not post the report comment (UNAUTHORIZED)')));
+  });
+  it('runs only for pull_request events: a review or comment by anyone must not start paid runs', async () => {
+    for (const name of ['pull_request_review', 'pull_request_review_comment', 'issue_comment', 'push', '']) {
+      const { make, calls } = factory();
+      const { http } = github();
+      const d = await deps(payload(), { makeEnvironment: make, http }, { GITHUB_EVENT_NAME: name });
+      const outcome = await runAction(d);
+      assert.deepEqual(outcome, { exitCode: 2, status: 'failed' }, name);
+      assert.equal(calls.length, 0, name);
+      assert.equal(http.requests.length, 0, name);
+      assert.ok(d.lines.some((line) => line.startsWith('::error::') && line.includes('pull_request')), name);
+    }
+    for (const name of ['pull_request', 'pull_request_target']) {
+      const { make } = factory({ changed: ['src/a.ts'] });
+      assert.equal((await runAction(await deps(payload(), { makeEnvironment: make }, { GITHUB_EVENT_NAME: name }))).status, 'no-change', name);
+    }
+  });
+
+  it('does not replace the report with a stale one when the PR moved on during the run', async () => {
+    const { make } = factory();
+    const newer = 'd'.repeat(40);
+    const { http, posted } = github([{ id: 5, body: `${COMMENT_MARKER}\nreport for ${newer}`, login: BOT }], newer);
+    const d = await deps(payload(), { makeEnvironment: make, http });
+    const outcome = await runAction(d);
+    assert.deepEqual(outcome, { exitCode: 1, status: 'superseded' });
+    assert.deepEqual(posted, []);
+    assert.ok(d.lines.some((line) => line.includes('dddddddddddd') && line.includes('bbbbbbbbbbbb')));
+  });
+
+  it('still posts when the PR cannot be looked up', async () => {
+    const { make } = factory({ headConfig: 'new' });
+    const posted: string[] = [];
+    const http = new FakeHttpClient((request: HttpRequest) => {
+      if (request.method === 'GET' && /\/pulls\/7$/.test(request.url)) return jsonResponse(502, { message: 'bad gateway' });
+      if (request.method === 'GET') return jsonResponse(200, []);
+      posted.push(request.method);
+      return jsonResponse(201, { id: 9, body: 'x', html_url: 'https://github.com/acme/widgets/pull/7#issuecomment-9', user: { login: BOT, id: 1, type: 'Bot' } });
+    });
+    const d = await deps(payload(), { makeEnvironment: make, http });
+    const outcome = await runAction(d);
+    assert.equal(outcome.status, 'commented');
+    assert.deepEqual(posted, ['POST']);
+    assert.ok(d.lines.some((line) => line.startsWith('::warning::')));
+  });
+
+  it("says why the comment failed, with GitHub's message", async () => {
+    const { make } = factory({ headConfig: 'new' });
+    const http = new FakeHttpClient((request: HttpRequest) =>
+      request.method === 'GET' && /\/pulls\/7$/.test(request.url) ? jsonResponse(200, pullRequest(HEAD)) : jsonResponse(403, { message: 'Resource not accessible by integration' }));
+    const d = await deps(payload(), { makeEnvironment: make, http });
+    const outcome = await runAction(d);
+    assert.deepEqual(outcome, { exitCode: 2, status: 'failed' });
+    assert.ok(d.lines.some((line) => line.startsWith('::error::could not post the report comment (UNAUTHORIZED') && line.includes('Resource not accessible by integration')));
+  });
+});
+
+describe('docs/action.md workflow', () => {
+  it('keeps the job token out of the checkout, cancels superseded runs and grants only the two scopes', async () => {
+    const text = await readFile(new URL('../../docs/action.md', import.meta.url), 'utf8');
+    const workflow = /```yaml\n([\s\S]*?)```/.exec(text)?.[1] ?? '';
+    assert.match(workflow, /persist-credentials: false/);
+    assert.match(workflow, /concurrency:\n\s+group: harnessci-\$\{\{ github\.event\.pull_request\.number \}\}\n\s+cancel-in-progress: true/);
+    assert.match(workflow, /permissions:\n  contents: read\n  pull-requests: write\nconcurrency:/);
+    assert.match(workflow, /on:\n  pull_request:\n/);
+    assert.doesNotMatch(workflow, /pull_request_target/);
   });
 });
 
