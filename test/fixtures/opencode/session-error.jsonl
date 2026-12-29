@@ -1,0 +1,3 @@
+{"type":"step_start","timestamp":1767000000100,"sessionID":"ses_4f2a1c0d9ffeQm2Lk7TnB3vXz0","part":{"id":"prt_b0d5e2a1f101Ba","sessionID":"ses_4f2a1c0d9ffeQm2Lk7TnB3vXz0","messageID":"msg_b0d5e2a0c101Bb","type":"step-start","snapshot":"4b825dc642cb6eb9a060e54bf8d69288fbee4904"}}
+{"type":"text","timestamp":1767000001000,"sessionID":"ses_4f2a1c0d9ffeQm2Lk7TnB3vXz0","part":{"id":"prt_b0d5e2a1f102Bc","sessionID":"ses_4f2a1c0d9ffeQm2Lk7TnB3vXz0","messageID":"msg_b0d5e2a0c101Bb","type":"text","text":"Looking at the test.","time":{"start":1767000000600,"end":1767000001000}}}
+{"type":"error","timestamp":1767000002000,"sessionID":"ses_4f2a1c0d9ffeQm2Lk7TnB3vXz0","error":{"name":"APIError","data":{"message":"Rate limit exceeded","statusCode":429,"isRetryable":true}}}
