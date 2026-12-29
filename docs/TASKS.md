@@ -139,7 +139,7 @@ Each adapter must check the harness's current non-interactive flags and output f
 - Acceptance: tests with a fake executable and a recorded transcript: pass, check failure, timeout, malformed output and that the model key is the only secret passed.
 
 ### HC-018 OpenCode adapter
-- Status: todo
+- Status: done (PR #23)
 - Size: M
 - Depends on: HC-012
 - Goal: `src/adapters/opencode.ts`, the same contract as HC-017 for OpenCode's non-interactive mode.

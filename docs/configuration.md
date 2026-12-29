@@ -1,6 +1,6 @@
 # Configuration
 
-What you configure today: task files, the task miner, the Claude Code and Codex adapters and the result cache. The `harnessci run` command takes its settings as flags; `node src/cli.ts run` with none prints them, and [PLAN.md](PLAN.md#architecture) describes them. The GitHub Action's inputs are in [action.md](action.md).
+What you configure today: task files, the task miner, the Claude Code, Codex and OpenCode adapters and the result cache. The `harnessci run` command takes its settings as flags; `node src/cli.ts run` with none prints them, and [PLAN.md](PLAN.md#architecture) describes them. The GitHub Action's inputs are in [action.md](action.md).
 
 ## Task files
 
@@ -83,6 +83,21 @@ Per-run limits are passed to `run(task, worktree, limits)`: `maxTurns`, `budgetU
 | `parentEnv`, `rootDir`, `commandTimeoutMs` | as for Claude Code | |
 
 Each run gets a private `HOME` with `CODEX_HOME` inside it, so no user-level Codex config is read. Codex has no turn or spending limit: every run lists `maxTurns` and `budgetUsd` in `unenforcedLimits`, and its transcript reports no cost (`costUsd` is null), so `harnessci run` would count each fresh run as spending its whole per-run budget. Nothing stops a run from spending more than that, so the counted amount is a floor, not a cap: only `timeoutMs` is enforced. The output format was taken from Codex's published `exec --json` description; `test/fixtures/codex/success.jsonl` is a sample in that format, not a live recording.
+
+## OpenCode adapter
+
+`createOpenCodeAdapter(options)` runs `opencode run --format json [--model <provider/model>] -- <prompt>` in the worktree and parses its JSONL output with `parseOpenCodeTranscript`. `harnessci run` does not use it yet.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `runner` | required | a forge-core `Runner`, created without `inheritEnv` |
+| `opencode` | `opencode` on `PATH` | the executable |
+| `model` | OpenCode's own choice | passed as `--model`; must be `provider/model`, such as `anthropic/claude-sonnet-4-5` |
+| `modelKeyName` | `ANTHROPIC_API_KEY` | or `OPENAI_API_KEY` or `OPENROUTER_API_KEY`, matching the model's provider |
+| `envAllowlist` | `PATH` | as for Claude Code; `OPENCODE_*` and `XDG_*` names cannot be allowlisted |
+| `parentEnv`, `rootDir`, `commandTimeoutMs` | as for Claude Code | |
+
+Each run gets a private `HOME` with `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` inside it, so no user-level OpenCode config, auth file or plugins are read; the project's own `opencode.json` and `.opencode/` folder in the worktree are the config under test. `OPENCODE_CONFIG_CONTENT` adds `OPENCODE_CONFIG_OVERRIDES` on top of it: `webfetch` and `websearch` denied, `autoupdate: false` and `share: "disabled"`. The deny is a global permission, and OpenCode lets an agent's own permissions override global ones, so a config that allows `webfetch` for an agent keeps it; the agent's shell can reach the network in any case, so treat the deny as a default, not a boundary. `--auto` is not passed, so a tool the config sets to `ask` gets no answer in a headless run. `opencode run` has no turn or spending limit flag: every run lists `maxTurns` and `budgetUsd` in `unenforcedLimits`, and only `timeoutMs` is enforced. It does report cost per step, so a finished run's transcript has a `costUsd` (a run that did not finish has none, and `harnessci run` would count its whole per-run budget). The output format was taken from OpenCode's published docs and third-party descriptions of `run --format json`; `test/fixtures/opencode/success.jsonl` is a sample in that format, not a live recording.
 
 ## Cache root
 
