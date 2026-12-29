@@ -64,6 +64,8 @@ class OpenCodeState {
   readonly skillCounts = new Map<string, number>();
   toolErrors = 0;
   sessionId: string | null = null;
+  /** True once the first step started and the `init` event was added. */
+  started = false;
   openStep = false;
   stepsFinished = 0;
   lastFinishLine = 0;
@@ -87,6 +89,9 @@ class OpenCodeState {
       this.issue({ code: 'invalid-message', line, message: 'line is not an object with a string `type`' });
       return;
     }
+    // The first line with a session id names the session, also an error before any step (an
+    // unknown model, a refused key) or a step line without one.
+    this.sessionId ??= str(value.sessionID) ?? (isObject(value.part) ? str(value.part.sessionID) : null);
     if (value.type === 'error') {
       this.readError(value.error, line);
       return;
@@ -99,8 +104,8 @@ class OpenCodeState {
     const base: Base = { line, messageId: str(part.messageID), parentToolUseId: null };
     switch (value.type) {
       case 'step_start':
-        if (this.sessionId === null) {
-          this.sessionId = str(value.sessionID) ?? str(part.sessionID);
+        if (!this.started) {
+          this.started = true;
           this.events.push({ kind: 'init', line, sessionId: this.sessionId, model: null, tools: [], version: null });
         }
         this.openStep = true;

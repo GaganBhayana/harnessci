@@ -61,6 +61,24 @@ describe('parseOpenCodeTranscript', () => {
     assert.ok(parsed.value.events.some((e) => e.kind === 'text' && e.text === 'ProviderAuthError'));
   });
 
+  it('takes the session id from an error that comes before any step', () => {
+    const parsed = parseOpenCodeTranscript(JSON.stringify({ type: 'error', timestamp: 1, sessionID: 'ses_early', error: { name: 'ProviderModelNotFoundError' } }));
+    assert.ok(parsed.ok);
+    assert.equal(parsed.value.summary.sessionId, 'ses_early');
+    assert.equal(parsed.value.summary.isError, true);
+    const late = parseOpenCodeTranscript([start, JSON.stringify({ type: 'error', sessionID: 'ses_other', error: {} })].join('\n'));
+    assert.ok(late.ok);
+    assert.equal(late.value.summary.sessionId, 'ses_1', 'the first session id is kept');
+  });
+
+  it('adds one init event even when the steps carry no session id', () => {
+    const bare = JSON.stringify({ type: 'step_start', part: { type: 'step-start' } });
+    const parsed = parseOpenCodeTranscript([bare, finish('tool-calls'), bare, finish('stop')].join('\n'));
+    assert.ok(parsed.ok);
+    assert.equal(parsed.value.events.filter((e) => e.kind === 'init').length, 1);
+    assert.equal(parsed.value.summary.sessionId, 'ses_1', 'taken from a later line');
+  });
+
   it('has no result while a step is open or after a step that asked for tools', () => {
     for (const text of [start, [start, finish('tool-calls')].join('\n'), [start, finish('tool-calls'), start].join('\n')]) {
       const parsed = parseOpenCodeTranscript(text);
