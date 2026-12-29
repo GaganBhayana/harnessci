@@ -1,6 +1,6 @@
 # Architecture
 
-HarnessCI is a library of small modules, most of them pure functions over text and numbers. The parts that run commands (worktrees and the Claude Code and Codex adapters) go through forge-core's sandbox `Runner`: argument arrays, no shell, a scrubbed environment, timeouts and output caps. Everything is exported from `src/index.ts`.
+HarnessCI is a library of small modules, most of them pure functions over text and numbers. The parts that run commands (worktrees and the Claude Code, Codex and OpenCode adapters) go through forge-core's sandbox `Runner`: argument arrays, no shell, a scrubbed environment, timeouts and output caps. Everything is exported from `src/index.ts`.
 
 ## Modules
 
@@ -14,6 +14,7 @@ flowchart LR
     split[tasks/split.ts<br/>splitDiff]
     transcript[transcripts/claude.ts<br/>parseClaudeTranscript]
     codexTranscript[transcripts/codex.ts<br/>parseCodexTranscript]
+    opencodeTranscript[transcripts/opencode.ts<br/>parseOpenCodeTranscript]
     metrics[metrics.ts<br/>computeRunMetrics]
     stats[stats/bootstrap.ts<br/>intervals, z-test]
     report[report.ts<br/>renderReport]
@@ -24,6 +25,7 @@ flowchart LR
     worktree[runner/worktree.ts<br/>withWorktree]
     adapter[adapters/claude-code.ts<br/>createClaudeCodeAdapter]
     codex[adapters/codex.ts<br/>createCodexAdapter]
+    opencode[adapters/opencode.ts<br/>createOpenCodeAdapter]
     store[cache/store.ts<br/>createFileResultCache]
     git[run/git.ts<br/>git run environment]
     run[run/command.ts<br/>runHarness]
@@ -35,6 +37,7 @@ flowchart LR
   model --> mine
   transcript --> adapter
   codexTranscript --> codex
+  opencodeTranscript --> opencode
   metrics --> report
   stats --> report
   key --> store
@@ -42,6 +45,7 @@ flowchart LR
   worktree --> forge
   adapter --> forge
   codex --> forge
+  opencode --> forge
   cli --> run
   cli --> git
   cli --> adapter
@@ -95,4 +99,4 @@ sequenceDiagram
   W-->>C: the run
 ```
 
-The Codex adapter takes the same steps with `codex exec … -- prompt` (see [configuration](configuration.md#codex-adapter)). The worktree shares the clone's git folder; its `config` and `info/attributes` are restored after each run, but refs and objects are shared, so use a clone without history the tasks should not see. The local runner is not an isolation boundary: the agent's shell can read whatever the user running HarnessCI can. See [PLAN.md](PLAN.md#architecture) for the details of each module.
+The Codex and OpenCode adapters take the same steps with `codex exec … -- prompt` and `opencode run … -- prompt` (see [configuration](configuration.md#codex-adapter) and [OpenCode](configuration.md#opencode-adapter)). The worktree shares the clone's git folder; its `config` and `info/attributes` are restored after each run, but refs and objects are shared, so use a clone without history the tasks should not see. The local runner is not an isolation boundary: the agent's shell can read whatever the user running HarnessCI can. See [PLAN.md](PLAN.md#architecture) for the details of each module.
