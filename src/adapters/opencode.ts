@@ -14,10 +14,11 @@
  * The environment is built as for the other adapters (see `src/adapters/commands.ts`): the
  * allowlisted names, `HOME` and `TMPDIR` in a fresh folder outside the worktree, the four XDG base
  * folders inside it (so no user-level OpenCode config, auth file, sessions or plugins leak in), and
- * the one model key. `OPENCODE_CONFIG_CONTENT` adds {@link OPENCODE_CONFIG_OVERRIDES}: web tools
- * denied (the agent works offline on the worktree, as with Claude Code), no update check and no
- * session sharing. It is merged over the project's own `opencode.json`, which stays the config under
- * test. The task's setup and check never see the key, and its value is hidden in the transcript and
+ * the one model key. `OPENCODE_CONFIG_CONTENT` adds {@link OPENCODE_CONFIG_OVERRIDES}: the web
+ * tools denied, no update check and no session sharing. It is merged over the project's own
+ * `opencode.json`, which stays the config under test. The web-tool deny is a default, not a
+ * boundary: OpenCode lets agent-level permissions override global ones, so a config under test that
+ * allows `webfetch` for an agent gets it, and the agent's shell can reach the network anyway. The task's setup and check never see the key, and its value is hidden in the transcript and
  * in every output tail.
  *
  * `opencode run` has no turn or spending limit flag, so every run reports `maxTurns` and
@@ -65,7 +66,8 @@ export const OPENCODE_UNENFORCED_LIMITS: readonly UnenforcedLimit[] = ['maxTurns
 export const OPENCODE_VERSION_TIMEOUT_MS = 30_000;
 /**
  * Config merged over the project's config on every run, through `OPENCODE_CONFIG_CONTENT`: web
- * tools denied, no update check, no session sharing.
+ * tools denied, no update check, no session sharing. The deny is global, so agent-level
+ * permissions in the project's config still win over it.
  */
 export const OPENCODE_CONFIG_OVERRIDES: Readonly<Record<string, unknown>> = Object.freeze({
   permission: Object.freeze({ webfetch: 'deny', websearch: 'deny' }),
