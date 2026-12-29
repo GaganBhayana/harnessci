@@ -1,12 +1,13 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLocalRunner } from 'forge-core/sandbox';
 import type { Task } from '../tasks/model.ts';
+import { MAX_PROMPT_ARG_BYTES } from './claude-code.ts';
 import {
   OPENCODE_CONFIG_OVERRIDES,
   OPENCODE_UNENFORCED_LIMITS,
@@ -126,6 +127,79 @@ describe('createOpenCodeAdapter', () => {
     assert.equal(result.value.transcriptStatus, 'incomplete');
     assert.equal(result.value.check.status, 'skipped');
     assert.equal(existsSync(join(wt.path, 'checked')), false);
+    assert.deepEqual(await readdir(root), []);
+  });
+
+  it('reports a check that does not exit with expectExit as failed after a completed agent', async () => {
+    const task = makeTask({ check: { command: 'echo still broken; exit 3', expectExit: 0 } });
+    const result = await createOpenCodeAdapter(options).run(task, await newWorktree(), LIMITS);
+    assert.ok(result.ok);
+    assert.equal(result.value.agent.status, 'completed');
+    assert.equal(result.value.transcriptStatus, 'complete');
+    assert.equal(result.value.check.status, 'failed');
+    assert.equal(result.value.check.exitCode, 3);
+    assert.equal(result.value.check.outputTail, 'still broken\n');
+  });
+
+  it('passes the configured model to the agent', async () => {
+    const wt = await newWorktree();
+    const task = makeTask();
+    assert.ok((await createOpenCodeAdapter({ ...options, model: 'anthropic/claude-sonnet-4-5' }).run(task, wt, LIMITS)).ok);
+    assert.deepEqual((await fakeCall(wt.path)).args, ['run', '--format', 'json', '--model', 'anthropic/claude-sonnet-4-5', '--', task.prompt]);
+  });
+
+  it('runs the setup in the worktree before the agent, without the model key', async () => {
+    const wt = await newWorktree();
+    const task = makeTask({ setup: 'test ! -e .fake-opencode-call.json && env > setup-env.txt' });
+    assert.ok((await createOpenCodeAdapter(options).run(task, wt, LIMITS)).ok);
+    assert.doesNotMatch(await readFile(join(wt.path, 'setup-env.txt'), 'utf8'), /API_KEY|sk-|OPENCODE_/);
+    assert.ok(existsSync(join(wt.path, '.fake-opencode-call.json')), 'the agent ran after the setup');
+  });
+
+  it('returns an error and does not start the agent when the setup fails or times out', async () => {
+    const wt = await newWorktree();
+    const failed = await createOpenCodeAdapter(options).run(makeTask({ setup: 'echo broken >&2; exit 4' }), wt, LIMITS);
+    assert.ok(!failed.ok);
+    assert.equal(failed.error.code, 'UPSTREAM');
+    assert.equal(failed.error.details['exitCode'], 4);
+    const slow = await createOpenCodeAdapter({ ...options, commandTimeoutMs: 200 }).run(makeTask({ setup: 'sleep 5' }), wt, LIMITS);
+    assert.ok(!slow.ok);
+    assert.equal(slow.error.code, 'TIMEOUT');
+    assert.equal(existsSync(join(wt.path, '.fake-opencode-call.json')), false);
+    assert.deepEqual(await readdir(root), []);
+  });
+
+  it('returns INVALID_INPUT before the setup for a prompt that cannot be one argument', async () => {
+    for (const prompt of ['x'.repeat(MAX_PROMPT_ARG_BYTES + 1), 'scenario=success \0']) {
+      const wt = await newWorktree();
+      const result = await createOpenCodeAdapter(options).run(makeTask({ prompt, setup: 'touch setup-ran' }), wt, LIMITS);
+      assert.ok(!result.ok);
+      assert.equal(result.error.code, 'INVALID_INPUT');
+      assert.equal(existsSync(join(wt.path, 'setup-ran')), false);
+      assert.equal(existsSync(join(wt.path, '.fake-opencode-call.json')), false);
+    }
+  });
+
+  it('returns NOT_FOUND when opencode cannot be started, and cleans up', async () => {
+    const adapter = createOpenCodeAdapter({ ...options, opencode: join(base, 'no-such-opencode') });
+    const run = await adapter.run(makeTask(), await newWorktree(), LIMITS);
+    assert.ok(!run.ok);
+    assert.equal(run.error.code, 'NOT_FOUND');
+    const version = await adapter.version();
+    assert.ok(!version.ok);
+    assert.equal(version.error.code, 'NOT_FOUND');
+    assert.deepEqual(await readdir(root), []);
+  });
+
+  it('returns UPSTREAM when opencode --version prints no version or fails', async () => {
+    for (const body of ['echo "Welcome to OpenCode"', 'echo 1.0.150; exit 1']) {
+      const script = join(base, 'odd-opencode');
+      await writeFile(script, `#!/bin/sh\n${body}\n`);
+      await chmod(script, 0o755);
+      const result = await createOpenCodeAdapter({ ...options, opencode: script }).version();
+      assert.ok(!result.ok);
+      assert.equal(result.error.code, 'UPSTREAM');
+    }
     assert.deepEqual(await readdir(root), []);
   });
 
